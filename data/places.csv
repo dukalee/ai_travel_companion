@@ -1,0 +1,38 @@
+id,city,domain,name,lat,lon,price_krw,duration_min,tags,status,source_url
+a01,가온시,attractions,가온 시립박물관,37.5,127,8000,90,museum;history,open,
+a02,가온시,attractions,가온 옛 성곽,37.503,127.004,0,60,history;walk,open,
+a03,가온시,attractions,강변 전망대,37.53,127.05,5000,60,view,open,
+a04,가온시,attractions,현대미술관,37.533,127.046,10000,90,museum;art,open,
+a05,가온시,attractions,중앙 시장,37.501,127.008,0,60,market;food,open,
+a06,가온시,attractions,구 유리공장,37.52,127.02,3000,60,history,closed,
+a07,가온시,attractions,호수 공원,37.528,127.055,0,60,walk;nature,open,
+r01,가온시,restaurants,성곽 국밥,37.502,127.003,10000,60,korean,open,
+r02,가온시,restaurants,시장 분식,37.501,127.009,8000,45,korean;market,open,
+r03,가온시,restaurants,강변 파스타,37.531,127.048,18000,60,western,open,
+r04,가온시,restaurants,호수 정식,37.527,127.052,15000,60,korean,open,
+r05,가온시,restaurants,박물관 카페,37.499,127.001,12000,45,cafe,open,
+r06,가온시,restaurants,옛 다방,37.505,127.002,7000,45,cafe,closed,
+x01,가온시,activities,도자기 체험,37.504,127.006,20000,90,craft,open,
+x02,가온시,activities,강 유람선,37.532,127.053,15000,60,view;boat,open,
+x03,가온시,activities,자전거 대여,37.529,127.049,7000,60,nature,open,
+r07,가온시,restaurants,역전 칼국수,37.513,127.021,9000,45,korean,open,
+r08,가온시,restaurants,공원 비빔밥,37.526,127.050,11000,45,korean,open,
+r09,가온시,restaurants,성곽 만두,37.504,127.005,7000,45,korean,open,
+ic01,이천,activities,테르메덴,37.194976,127.445847,55000,300,spa;nature,open,https://termeden.com/poolspa_infomation_use.html
+ic02,이천,activities,덕평공룡수목원,37.232407,127.3383,11000,120,nature;walk,open,https://www.dinovill.com/33
+ic03,이천,activities,설봉온천,37.276837,127.451473,12000,120,spa,open,https://www.icheon.go.kr/tour/cultureTour/manage/view.do?idx=199&mid=0101000000
+ic11,이천,attractions,설봉공원,37.276997,127.429831,0,60,walk;nature;view,open,https://www.newskrw.com/news/articleView.html?idxno=55338
+ic12,이천,attractions,이천시립월전미술관,37.279618,127.42368,2000,60,museum;art,open,https://www.iwoljeon.org/intro/intro.php?sp=view
+ic13,이천,attractions,이천시립박물관,37.274895,127.427323,0,60,museum;history,open,https://www.artic.or.kr/icmus/main/view
+ic14,이천,attractions,경기도자미술관,37.276929,127.423703,3000,75,museum;art;craft,open,https://www.ktriptips.com/kor/tourspot/2470361
+ic15,이천,attractions,이천도자예술마을(예스파크),37.293098,127.385685,0,120,craft;art;walk,open,https://access.visitkorea.or.kr/ms/detail.do?cotId=9ecb4a78-c6f8-4a97-b799-78d841b6335f
+ic16,이천,attractions,시몬스 테라스,37.197534,127.446358,0,60,art;cafe,open,https://triple.guide/attractions/6b1e58ae-37de-43cc-af67-b803cb42b289
+ic17,이천,attractions,서희테마파크,37.276914,127.481981,0,60,history;walk,open,https://gnews.gg.go.kr/news/news_detail.do?number=202305311848042468C094&s_code=C094
+ic21,이천,restaurants,남이천막국수,37.197639,127.445714,10000,50,korean,open,https://www.tabling.co.kr/place/677ccd9866de5f06988158a9
+ic22,이천,restaurants,미솥지음,37.1976,127.4457,19000,60,korean,open,https://www.siksinhot.com/P/1564677
+ic23,이천,restaurants,민속식당 이천쌀밥집,37.236254,127.365891,22000,70,korean,open,https://www.ktriptips.com/kor/food/2764348
+ic24,이천,restaurants,진미쌀밥,37.277921,127.401878,24000,70,korean,open,https://www.ktriptips.com/kor/food/2843533
+ic25,이천,restaurants,청목,37.299651,127.408597,19000,60,korean,open,https://www.ktourmap.com/spotDetails.jsp?contentId=2764308
+ic26,이천,restaurants,거궁 이천점,37.299844,127.405626,29000,70,korean,open,https://geogung.com/m/menu/list.html?pid=56&cate1=409&cate2=410
+ic27,이천,restaurants,임금님쌀밥집,37.30632,127.40351,24000,70,korean,open,https://www.ktourmap.com/spotDetails.jsp?contentId=613810
+ic28,이천,restaurants,마장들밥,37.221513,127.367938,17000,60,korean,open,https://www.icheon.go.kr/tour/cultureTour/manage/view.do?idx=130&mid=0301000000

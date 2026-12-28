@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>시안 A · 지도 위의 일정</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
+<link rel="stylesheet" href="core.css">
+<style>
+body{color:#14211b;background:#e8efe9;--g:#14724f}
+#map{position:fixed;inset:0}
+.panel{position:fixed;left:18px;top:18px;bottom:18px;width:408px;background:#fff;border-radius:18px;box-shadow:0 6px 30px #10302026;display:flex;flex-direction:column;overflow:hidden;z-index:5}
+[data-state=home] .panel,[data-state=working] .panel{bottom:auto}
+.pad{padding:22px 22px 0}
+h1{font-size:25px;font-weight:750;letter-spacing:-.02em;line-height:1.3}
+.sub{color:#56645d;font-size:14.5px;line-height:1.55;margin-top:6px}
+textarea{width:100%;border:1.5px solid #cbd6cf;border-radius:12px;padding:13px 14px;margin-top:16px;resize:none;height:92px;font-size:16px;line-height:1.5}
+.go{width:100%;border:0;border-radius:12px;background:var(--g);color:#fff;font-weight:700;font-size:16px;padding:14px;margin:10px 0 20px}
+.go:hover{background:#0f5d40}
+.eg{border-top:1px solid #e6ebe8;padding:14px 22px 20px}.eg p{font-size:13px;color:#56645d;margin-bottom:6px}
+.eg button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 0;font-size:15px}.eg button:hover{color:var(--g)}
+.city{border:0;background:var(--g);color:#fff;font-weight:700;border-radius:9px;padding:7px 12px;box-shadow:0 2px 8px #0004}
+.steps{padding:18px 0 24px}.steps li{padding:8px 0 8px 30px;position:relative;color:#93a099;font-size:15px}
+.steps li:before{content:"";position:absolute;left:4px;top:12px;width:12px;height:12px;border-radius:50%;border:2px solid #cbd6cf}
+.steps [data-now=run]{color:#14211b;font-weight:650}.steps [data-now=run]:before{border-color:var(--g);animation:p .7s infinite alternate}
+.steps [data-now=done]{color:#56645d}.steps [data-now=done]:before{background:var(--g);border-color:var(--g)}
+@keyframes p{to{box-shadow:0 0 0 6px #14724f2e}}
+.sum{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;font-size:14.5px;color:#56645d}.sum b{color:#14211b;font-size:17px}
+.gauge{height:6px;border-radius:3px;background:#e3e9e5;margin-top:7px;overflow:hidden}.gauge i{display:block;height:100%;background:var(--g)}
+.days{display:flex;gap:7px;padding:16px 22px 14px;border-bottom:1px solid #e6ebe8}
+.days button{border:0;border-radius:10px;background:#eff2f0;padding:9px 14px;font-weight:600;font-size:14.5px;color:#56645d}.days [aria-pressed=true]{background:#14211b;color:#fff}
+.list{overflow:auto;padding:6px 12px 70px;flex:1}
+.dayhead{font-weight:700;padding:14px 10px 6px;font-size:16px}.dayhead span{color:#56645d;font-weight:500;font-size:14px;margin-left:6px}
+.stop{display:grid;grid-template-columns:30px 1fr auto;gap:0 11px;width:100%;border:0;background:none;text-align:left;padding:10px;border-radius:12px}
+.stop:hover{background:#f3f6f4}.stop[aria-expanded=true]{background:#eaf4ee}
+.num{width:28px;height:28px;border-radius:50%;background:var(--g);color:#fff;font-weight:700;font-size:13.5px;display:grid;place-items:center}.num.hotels{border-radius:8px;font-size:16px}
+.stop b{font-size:16px;font-weight:650;display:block;line-height:1.4}.stop small{font-size:13.5px;color:#56645d}
+.stop .t{font-size:14px;color:#33413a;padding-top:3px}
+.more{grid-column:2/-1;font-size:14.5px;line-height:1.6;padding-top:8px}.more p+p{margin-top:8px}.more a{color:#0f5d40;margin-right:14px}
+.leg{margin-left:23px;border-left:2px dotted #aebbb3;padding:3px 0 3px 26px;font-size:13px;color:#56645d}
+@media(max-width:760px){.panel{left:0;right:0;width:auto;top:auto;bottom:0;border-radius:20px 20px 0 0;max-height:58vh}[data-state=home] .panel,[data-state=working] .panel{bottom:0;max-height:none}.eg{padding-bottom:64px}.steps{padding-bottom:70px}}
+
+</style>
+<div id="map"></div><section class="panel" id="panel"></section>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="data.js"></script><script src="core.js"></script>
+<script>
+const G = '#14724f', GREY = '#87918c', small = () => innerWidth <= 760;
+let day = 0, open = null;
+const trip = tripMap('map', {style: 'liberty', color: (d, sel) => !sel || d === sel ? (sel || d === 1 ? G : '#c2571a') : GREY,
+  pad: () => small() ? {top: 60, left: 40, right: 50, bottom: innerHeight * .58 + 20} : {top: 70, bottom: 80, left: 480, right: 90}, onPick: (i) => pick(i)});
+function pick(i) { open = open === i ? null : i; if (open !== null && day && STOPS[i].day !== day) { day = STOPS[i].day; trip.show(day); } result(); trip.pick(open); $('[aria-expanded=true]')?.scrollIntoView({block: 'nearest'}); }
+function result() {
+  const top = $('.list')?.scrollTop || 0;
+  $('#panel').innerHTML = '<div class="pad"><h1>' + TRIP.title + '</h1><div class="sum"><span>' + TRIP.party + '명, 예산 ' + man(TRIP.budget) + '</span><b>' + won(TRIP.total) + '</b></div><div class="gauge" role="img" aria-label="예산의 ' + Math.round(TRIP.total / TRIP.budget * 100) + '% 사용"><i style="width:' + TRIP.total / TRIP.budget * 100 + '%"></i></div></div>'
+    + '<div class="days">' + [{day: 0, label: '전체'}, ...DAYS].map((d) => '<button type="button" data-day="' + d.day + '" aria-pressed="' + (d.day === day) + '">' + d.label + '</button>').join('') + '</div><div class="list">'
+    + DAYS.filter((d) => !day || d.day === day).map((d) => '<h2 class="dayhead">' + d.day + '일차<span>' + d.label + ' ' + d.week + '요일</span></h2>' + d.stops.map((s) =>
+      (s.travel_min ? '<div class="leg">이동 ' + s.travel_min + '분' + (s.travel_cost ? ', ' + won(s.travel_cost) : '') + '</div>' : '')
+      + '<button type="button" class="stop" data-i="' + s.index + '" aria-expanded="' + (open === s.index) + '"><span class="num ' + s.domain + '" style="background:' + (!day && s.day === 2 ? '#c2571a' : G) + '">' + (s.domain === 'hotels' ? icon(ICON.hotels) : s.label) + '</span><span><b>' + esc(s.name) + '</b><small>' + KIND[s.domain] + (s.cost ? ', ' + won(s.cost) : ', 무료') + '</small></span><span class="t">' + s.start + (s.stay ? '' : ' 도착') + '</span>'
+      + '</button>' + (open === s.index ? '<div class="more" style="padding:0 10px 12px 51px"><p>' + esc(s.reason) + '</p><p>' + (s.stay ? dur(s.stay) + ' 머무름. ' : '') + '<a href="' + kakao(s) + '" target="_blank" rel="noopener">카카오맵에서 열기</a><a href="' + esc(s.source_url) + '" target="_blank" rel="noopener">출처</a></p></div>' : '')).join('')).join('') + '</div>';
+  $('.list').scrollTop = top;
+}
+$('#panel').onclick = (e) => {
+  const d = e.target.closest('[data-day]'), s = e.target.closest('[data-i]'), eg = e.target.closest('[data-eg]');
+  if (d) { day = Number(d.dataset.day); open = null; trip.pick(null); result(); trip.show(day); }
+  if (s) pick(Number(s.dataset.i));
+  if (eg) $('textarea').value = eg.textContent;
+  if (e.target.closest('.go')) location.hash = 'working';
+};
+mockBar('A 지도 위의 일정', (s) => {
+  if (s === 'home') { trip.home().then(() => trip.cities((c) => { $('textarea').value = c + ' 1박 2일, '; $('textarea').focus(); }));
+    $('#panel').innerHTML = '<div class="pad"><h1>어디로 떠날까요?</h1><p class="sub">가고 싶은 곳, 날짜, 인원, 예산을 적으면 영업시간과 예산을 확인한 일정을 지도에 그려 드립니다.</p><textarea aria-label="여행 요청">' + TRIP.request + '</textarea><button type="button" class="go">일정 만들기</button></div><div class="eg"><p>이렇게 적어 보세요</p>' + ['강릉 1박 2일, 60만원, 2명, 1월 9일 출발', '이천 당일치기, 10만원, 도자기 위주로'].map((t) => '<button type="button" data-eg>' + t + '</button>').join('') + '</div>'; }
+  if (s === 'working') { trip.city(); $('#panel').innerHTML = '<div class="pad"><h1>이천 일정을 만들고 있어요</h1><p class="sub">' + TRIP.request + '</p>' + steps() + '</div>'; }
+  if (s === 'result') { result(); trip.show(day); }
+});
+</script></html>

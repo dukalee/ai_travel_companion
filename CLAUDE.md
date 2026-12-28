@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 프로젝트
+
+**AI Travel Companion Multi Agent harness를 구현하는 프로젝트다.** DocentPro의 AI Travel Companion 사례를 바탕으로, 여행 조건을 받아 검증된 일정을 만드는 멀티 에이전트 실행 환경(그래프, 상태, 도구, 검증, 평가)을 만든다.
+
+## 명령 (작업 폴더에서, PowerShell)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m pytest -q                                    # 전체 테스트 (API 키 불필요)
+.venv\Scripts\python -m pytest tests/test_graph.py -k three_day -q   # 테스트 하나
+# API 키는 .env의 OPENAI_API_KEY= 에 넣는다 (cli·web 실행 때 읽음). .env 내용은 출력하지 않는다
+# 무료 API 키(선택): TOUR_API_KEY(공공데이터포털), KAKAO_REST_API_KEY. 없으면 웹 검색만 쓴다
+.venv\Scripts\python -m travel_harness.public_api 부산          # 무료 API 키와 응답 확인
+.venv\Scripts\python -m travel_harness.cli "가온시 1박 2일, 20만원, 1월 9일 출발"
+.venv\Scripts\python -m travel_harness.web --port 8010          # 웹 서버 (127.0.0.1 전용)
+.venv\Scripts\python -m travel_harness.web --demo --port 8010   # API 키 없이 고정 결과
+```
+
+린터는 아직 두지 않았다. 테스트는 OpenAI 호출만 `tests/fakes.py`로 대신한다.
+
+## 코드 구조
+
+`src/travel_harness/`: `graph.py`(분기·그래프 조립·노드 기록), `nodes.py`(노드), `agents/`(영역별 조사·추천 지시문. 식당은 `restaurants.py`), `tools.py`(계산·검사·재계획 제외), `edit.py`(완성된 일정 고치기), `public_api.py`(무료 API), `schemas.py`(LLM 출력), `trace.py`(LLM·도구 호출 기록), `spec.py`(화면용 그래프 설명), `cli.py`, `web.py`. 화면은 앱 `page.html`(`/`)과 `workflow.html`(`/workflow`) 두 개다. 앱은 `mockups/d-mix.html` 시안을 적용한 것으로(대화, 시간표, 예산, 지도), 완성된 일정은 대화로 고친다. 같은 thread에 `{"message", "decision"}`을 넣으면 `START`가 `edit_request`(LLM이 무엇을 바꿀지 읽음) → `revise`(`edit.py`가 시간표를 다시 계산) → `propose`(LLM 설명) → `confirm`(interrupt) → `apply_edit`로 보낸다. 승인하기 전에는 `itinerary`를 바꾸지 않고, 저장된 곳에 없는 것을 원하면 `free_api`·`research_agent`·`verify_sources`를 그대로 다시 쓴다(이때 조건은 `nodes.goal`로 읽는다). 웹은 `/api/edit`와 `/api/decide`(apply, reject, undo)다. workflow 화면은 앱 안에서 `/workflow?embed=1` 서랍으로도 열린다. 지도는 MapLibre(CDN, 버전·해시 고정)와 OpenFreeMap 타일을 쓴다(키 불필요). 웹은 `graph.stream`의 tasks(노드 시작·종료)와 custom(trace) 이벤트를 메모리에 최근 20건 남기고, workflow 화면이 `/api/runs`로 읽는다. **workflow를 고치면 관련된 것을 모두 같은 작업에서 고친다**: `spec.py`(설명, 담당 에이전트, 읽고 쓰는 파일), `workflow.html`의 `POS`·`ROUTES`·`STORES`, `PRD.md`, `HARNESS_ARCHITECTURE.md`/`.png`(테스트가 노드, 간선, 파일을 검사), `docs/workflow_history.html`(`VERSIONS`에 새 버전을 더하고 첫 줄 주석의 명령으로 PDF를 다시 뽑는다). `original.md`/`.pdf`는 비교 기준이라 고치지 않는다.
+
+필수 조건은 `nodes.REQUIRED`이고 `want_to_do`·`want_to_eat`은 `None`(안 물음)과 `[]`(없음, 추천에 맡김)이 다르다. 모든 LLM 호출은 `trace.ask`를 거친다. 저장된 장소가 부족한 도시는 `free_api`가 무료 API(관광공사, 행정안전부)로 먼저 채우고, 남은 것만 `research_agent`가 OpenAI `web_search`로 조사하고 `tools.verify_research`가 근거 없는 장소를 버린 뒤 `data/researched/`에 저장한다(30일). 실행에 Claude 에이전트는 쓰지 않는다. 데이터는 `data/`에 있다. "가온시"는 테스트용 가상 도시, "이천"은 실제 장소의 2026-12 조사값이다(출처·추정 여부는 `data/SOURCES_icheon.md`). 새 지역은 CSV 두 개와 `hours.json`, 출처 문서를 함께 추가한다. 최저 비용에 의존하는 테스트가 있으므로 가격을 바꾸면 테스트를 함께 확인한다.
+
+## 기술 스택
+
+- LLM: OpenAI API (API 키는 환경 변수 `OPENAI_API_KEY`로 읽고, 코드나 저장소에 넣지 않는다)
+- 모델: **`gpt-6-luna`만 사용한다.** 다른 모델을 대체(fallback)로 쓰거나 환경 변수로 바꾸게 만들지 않는다. 임베딩 등 다른 모델이 필요해지면 먼저 사용자에게 확인한다.
+- 호출 방식: Responses API (`ChatOpenAI(model="gpt-6-luna", use_responses_api=True)`)
+- 프레임워크: LangChain, LangGraph
+- 언어: Python (참고 설계 기준)
+
+## 근거 자료
+
+- 원문: https://www.langchain.com/blog/customers-docentpro (The LangChain Team, 2025-04-29, LangChain의 고객 사례 글)
+- 참고 설계: `C:\Users\User\Downloads\Enterprise_Multi_Agent_Architecture_10_Cases.pdf` 9–11쪽
+
+PDF 10–11쪽의 아키텍처는 DocentPro의 실제 내부 구조가 아니라 PDF 작성자의 학습용 재설계안이다. 문서나 주석에서 두 가지를 구분해서 적는다.
+
+원문에 있는 것:
+- 관광지·식당·숙소·액티비티 전문 에이전트를 여행 플래너와 채팅에서 재사용
+- K-Means 지리 군집화, 경로 재정렬, 환각·폐업 장소 필터링 (결정론적 처리)
+- LLM의 추천 이유 설명, LangSmith 추적
+- 별도 흐름인 다국어 오디오 가이드 (map-reduce)
+
+## 참고 설계의 구조
+
+PDF가 제안한 LangGraph `StateGraph` 구성이다.
+
+```
+User → Constraints ⇄ Clarify (필수 조건 누락 시 질문. 구현은 ask_user(LLM 질문) → clarify(답변 대기))
+  → Dispatcher → Attractions | Restaurants | Hotels | Activities (Send 병렬)
+  → Join/Dedupe → Route Optimizer → Constraints Check
+  → Itinerary Writer → Final Itinerary
+
+Constraints Check 실패 → Route Optimizer 재계획, 한도 초과 시 Infeasible
+```
+
+- State: `constraints`, `candidate_map`, `itinerary`, `cost_sum`, `violations`, `retry_count`
+- Tools: `search_places(city, domain)`, `travel`, `group_poi`, `schedule`, `sum_cost`, `validate_plan`
+- Data (가상 도시): `places.csv`, `hotels.csv`, `hours.json`, `user_preferences.json`
+
+## 설계 원칙 (PDF 기준)
+
+- 거리·시간·비용 계산과 제약 검사는 LLM이 아니라 코드로 한다.
+- 도메인 에이전트는 데이터에 있는 장소만 ID·가격·시간·좌표와 함께 반환하고, 최종 일정에 근거 ID를 표기한다.
+- 노드는 State의 변경 필드만 반환한다. 병렬 결과는 reducer로 합친다.
+- 모든 재시도에는 한도와 실패 종료 경로를 둔다.
+- 로컬 데이터 → 무료 API → OpenAI 웹 검색 순서로 쓴다. 카카오 결과는 정책상 파일에 저장하지 않는다. OpenAI 외 유료 API, 예약·결제·TTS는 범위 밖이다.
+- 구현 대상은 V2(데이터 조회 + 최적화 + 검증)뿐이다. V1(LLM 단독)은 만들지 않는다. 지표: 예산·시간 제약 충족률, 폐업/휴관 포함률, 이동 거리, 호출 수.
+
+## 프로젝트 문서
+
+- `PRD.md`: 요구사항과 LangGraph 구현 (노드 이름과 분기는 여기를 따른다)
+- `HARNESS_ARCHITECTURE.md` / `.png`: 노드·도구·데이터 구조
+- `PLAN.md`: 구현 순서
+
+## 미결정
+
+- 채팅 범위: 일정 고치기는 구현했다(원문의 '채팅에서 에이전트 재사용', PDF 10쪽 설계에는 없음). 일정 없이 장소만 추천받는 채팅은 만들지 않았다.

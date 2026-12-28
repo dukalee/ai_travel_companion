@@ -1,0 +1,8 @@
+id,city,name,lat,lon,price_per_night_krw,tags,status,weekend_price_krw,capacity,source_url
+h01,가온시,성곽 게스트하우스,37.502,127.005,60000,budget,open,,2,
+h02,가온시,중앙역 호텔,37.512,127.020,90000,station,open,,2,
+h03,가온시,강변 그랜드 호텔,37.531,127.047,180000,view,open,,2,
+h04,가온시,옛 여관,37.503,127.001,40000,budget,closed,,2,
+ich1,이천,테르메덴 카라반,37.194976,127.445847,200000,spa;nature,open,320000,4,https://termeden.com/carhan_infomation_use.html
+ich2,이천,호텔 인트라다 이천,37.252507,127.490958,111000,budget,open,,2,https://nol.yanolja.com/stay/domestic/1000104054
+ich3,이천,에덴파라다이스호텔,37.261442,127.394528,231000,view,open,,2,https://nol.yanolja.com/stay/domestic/3009498

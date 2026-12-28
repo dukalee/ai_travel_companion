@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>시안 B · 대화로 만드는 여행</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
+<link rel="stylesheet" href="core.css">
+<style>
+body{color:#171d33;background:#eceff7;--b:#3450d6;display:grid;grid-template-columns:minmax(360px,430px) 1fr;height:100vh}
+.chat{background:#fff;display:flex;flex-direction:column;min-height:0;border-right:1px solid #d8ddec}
+.top{padding:16px 22px;font-weight:700;font-size:16px;border-bottom:1px solid #e6e9f3}
+.log{flex:1;overflow:auto;padding:20px 22px;display:flex;flex-direction:column;gap:12px;font-size:15.5px;line-height:1.6}
+.me{align-self:flex-end;background:var(--b);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 15px;max-width:85%}
+.ai{max-width:94%}.ai.ask{background:#fff3c4;border-radius:4px 16px 16px 16px;padding:11px 15px}
+.done{font-size:14px;color:#57607d;border:1px solid #dfe3f0;border-radius:12px;padding:9px 13px}.done summary{cursor:pointer}.done .steps{padding-top:6px}
+.steps li{padding:4px 0 4px 24px;position:relative;color:#8a92ab}.steps li:before{content:"";position:absolute;left:3px;top:12px;width:9px;height:9px;border-radius:50%;background:#cfd5e6}
+.steps [data-now=run]{color:#171d33;font-weight:650}.steps [data-now=run]:before{background:var(--b);animation:p .7s infinite alternate}.steps [data-now=done]:before,.done .steps li:before{background:var(--b)}
+@keyframes p{to{box-shadow:0 0 0 6px #3450d62e}}
+.sug{display:flex;flex-wrap:wrap;gap:7px}.sug button{border:1.5px solid #c3cbe6;background:#fff;border-radius:999px;padding:7px 13px;font-size:14px}.sug button:hover{border-color:var(--b);color:var(--b)}
+.write{padding:12px 18px 70px;display:flex;gap:8px;border-top:1px solid #e6e9f3}
+.write input{flex:1;min-width:0;border:1.5px solid #c3cbe6;border-radius:12px;padding:12px 14px}.write button{border:0;border-radius:12px;background:var(--b);color:#fff;font-weight:700;padding:0 18px}
+.board{min-width:0;overflow:auto;padding:26px 30px 80px;container-type:inline-size}
+.hd{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 24px;margin-bottom:16px}
+h1{font-size:30px;font-weight:760;letter-spacing:-.025em}.hd p{color:#57607d;font-size:15px;margin-top:4px}.cost{text-align:right;font-size:14px;color:#57607d}.cost b{display:block;font-size:23px;color:#171d33}
+#map{height:300px;border-radius:16px;overflow:hidden}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;align-items:start}@container(max-width:640px){.cols{grid-template-columns:1fr}}
+.col{background:#fff;border-radius:16px;padding:18px 18px 8px}
+.col h2{font-size:17px;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.col h2 button{border:0;background:none;font-size:13.5px;color:var(--c);font-weight:600;padding:4px}
+.row{display:grid;grid-template-columns:48px 1fr;gap:12px;padding:12px 0;border:0;border-top:1px solid #e9ecf5;background:none;width:100%;text-align:left}
+.row .t{font-weight:650;font-size:14.5px;padding-top:2px;color:var(--c)}.row b{font-size:16px;font-weight:650}.row p{font-size:14.5px;line-height:1.55;color:#454d69;margin-top:2px}.row small{font-size:13px;color:#57607d}
+.row.on{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 9%,#fff),#fff)}.src{font-size:13px;color:#57607d;display:block;padding:0 0 12px 60px}.src a{color:inherit;margin-right:12px}
+[data-state=home]{display:block}[data-state=home] .board{display:none}
+[data-state=home] .chat{max-width:680px;margin:0 auto;height:100vh;border:0;background:none}[data-state=home] .top{border:0;text-align:center}[data-state=home] .log{justify-content:center}
+[data-state=home] h1{font-size:34px;line-height:1.3}[data-state=home] .write{border:0}
+[data-state=home] .write input{background:#fff}
+@media(max-width:860px){body{display:block;height:auto}.chat{height:auto;border:0}.log{overflow:visible}.board{padding:20px 14px 90px}.write{padding-bottom:14px}[data-state=home] .write{padding-bottom:80px}}
+
+</style>
+<section class="chat"><div class="top">AI Travel Companion</div><div class="log" id="log" aria-live="polite"></div><form class="write"><input aria-label="메시지" id="msg"><button>보내기</button></form></section>
+<main class="board" id="board"><div class="hd"><div><h1></h1><p id="meta"></p></div><p class="cost" id="cost"></p></div><div id="map"></div><div class="cols" id="cols"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="data.js"></script><script src="core.js"></script>
+<script>
+const C = ['#3450d6', '#c4386b'];
+const trip = tripMap('map', {style: 'positron', color: (d, sel) => !sel || d === sel ? C[d - 1] : '#98a0b8', pad: 48, onPick: (i) => mark(i)});
+let sel = 0;
+function mark(i) { document.querySelectorAll('.row').forEach((r) => r.classList.toggle('on', Number(r.dataset.i) === i)); trip.pick(i); $('.row.on')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
+$('#board h1').textContent = TRIP.title;
+$('#meta').textContent = DAYS[0].label + '부터 ' + DAYS[1].label + '까지, ' + TRIP.party + '명';
+const cost = (done) => { $('#cost').innerHTML = done ? '<b>' + won(TRIP.total) + '</b>예산에서 ' + won(TRIP.budget - TRIP.total) + ' 남음' : ''; };
+function cols() {
+  $('#cols').innerHTML = DAYS.map((d) => '<section class="col" style="--c:' + C[d.day - 1] + '"><h2>' + d.day + '일차, ' + d.label + ' ' + d.week + '요일<button type="button" data-day="' + d.day + '">' + (sel === d.day ? '전체 지도' : '지도에서 보기') + '</button></h2>'
+    + d.stops.map((s) => '<button type="button" class="row" data-i="' + s.index + '"><span class="t">' + s.start + '</span><span><b>' + esc(s.name) + '</b><p>' + esc(s.reason) + '</p><small>' + [s.travel_min && '이동 ' + s.travel_min + '분', s.stay && dur(s.stay) + ' 머무름', s.cost ? won(s.cost) : '무료'].filter(Boolean).join(', ') + '</small></span></button><span class="src"><a href="' + kakao(s) + '" target="_blank" rel="noopener">카카오맵</a><a href="' + esc(s.source_url) + '" target="_blank" rel="noopener">출처</a></span>').join('') + '</section>').join('');
+}
+$('#cols').onclick = (e) => { const d = e.target.closest('[data-day]'), r = e.target.closest('.row');
+  if (d) { sel = sel === Number(d.dataset.day) ? 0 : Number(d.dataset.day); cols(); trip.show(sel); } else if (r) mark(Number(r.dataset.i)); };
+$('#log').onclick = (e) => { if (e.target.closest('.sug button')) { $('#msg').value = e.target.textContent; $('#msg').focus(); } };
+$('form').onsubmit = (e) => { e.preventDefault(); if (document.body.dataset.state === 'home') location.hash = 'working'; };
+const sug = (list) => '<div class="sug">' + list.map((t) => '<button type="button">' + t + '</button>').join('') + '</div>';
+mockBar('B 대화로 만드는 여행', (s) => {
+  cost(s === 'result');
+  const said = '<p class="me">' + TRIP.request + '</p><p class="ai ask">언제 출발하세요? 몇 분이 가시는지도 알려 주시면 비용을 맞춰 계산할게요.</p><p class="me">' + TRIP.answer + '</p>';
+  if (s === 'home') $('#log').innerHTML = '<h1>어떤 여행을 원하세요?</h1><p class="ai">편하게 말해 주세요. 빠진 내용은 제가 여쭤볼게요.</p>' + sug([TRIP.request, '강릉 1박 2일, 2명이 60만원으로', '이번 주말 이천 당일치기']);
+  if (s === 'working') { $('#log').innerHTML = said + '<p class="ai">2명이 1월 9일에 출발하는 일정으로 만들게요.</p>' + steps(); $('#cols').innerHTML = ''; trip.city(); }
+  if (s === 'result') { $('#log').innerHTML = said + '<details class="done"><summary>장소 21곳을 비교하고 영업시간과 예산을 검사했습니다</summary>' + steps() + '</details><p class="ai">첫날은 테르메덴에서 온천을 즐기고 바로 옆 카라반에서 묵습니다. 둘째 날은 박물관과 미술관을 둘러본 뒤 이천쌀밥을 드시는 일정이에요.</p><p class="ai">총 ' + won(TRIP.total) + '으로 예산 안에 들어옵니다. 바꾸고 싶은 곳이 있으세요?</p>' + sug(['둘째 날을 느긋하게 바꿔줘', '숙소를 더 저렴한 곳으로', '저녁은 고기로 먹고 싶어']); cols(); trip.show(sel); trip.map.resize(); }
+  $('#msg').placeholder = s === 'home' ? '예: 이천 테르메덴 1박 2일, 100만원' : '바꾸고 싶은 점을 적어 주세요';
+  $('#log').scrollTop = 1e6;
+});
+</script></html>

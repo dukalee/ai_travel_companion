@@ -1,0 +1,125 @@
+import time
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphBubbleUp
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import RetryPolicy, Send
+
+from . import nodes, tools
+from .config import MAX_CLARIFY, MAX_REPLAN, MAX_RESEARCH
+from .state import TravelState
+
+
+def route_start(state: TravelState):
+    if state.get("decision"):
+        return "apply_edit"
+    return "edit_request" if state.get("message") else "constraints"
+
+
+def route_after_edit(state: TravelState):
+    action = state["edit"]["action"]
+    if action in ("reply", "new_trip"):
+        return END
+    if action != "change":
+        return "apply_edit"
+    return "free_api" if state["research_jobs"] else "revise"
+
+
+def route_after_constraints(state: TravelState):
+    if state["missing"]:
+        return "infeasible" if state.get("clarify_count", 0) >= MAX_CLARIFY else "ask_user"
+    return "check_data"
+
+
+def _domain_agents(state: TravelState):
+    domains = ["attractions", "restaurants", "activities"]
+    if state["constraints"]["days"] > 1:
+        domains.append("hotels")
+    return [Send("domain_agent", {"domain": d, "constraints": state["constraints"]})
+            for d in domains]
+
+
+def route_after_check(state: TravelState):
+    if state["research_jobs"] and not state.get("research_round"):
+        return "free_api"  # 웹 검색보다 무료 API를 먼저 쓴다
+    return route_after_free_api(state)
+
+
+def route_after_free_api(state: TravelState):
+    if not state["research_jobs"]:
+        return "revise" if state.get("edit") else _domain_agents(state)
+    return [Send("research_agent", {**job, "constraints": nodes.goal(state)})
+            for job in state["research_jobs"]]
+
+
+def route_after_sources(state: TravelState):
+    if state.get("edit"):
+        return "revise"
+    if state["constraints"]["destination"] not in tools.cities():
+        return "infeasible"
+    if state["shortage"] and state["research_round"] < MAX_RESEARCH:
+        return "check_data"
+    return _domain_agents(state)
+
+
+def route_after_validate(state: TravelState):
+    if not state["violations"]:
+        return "write_itinerary"
+    return "optimize_route" if state["retry_count"] <= MAX_REPLAN else "infeasible"
+
+
+def run_config(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}, "recursion_limit": 50}
+
+
+def _logged(name, fn, log):
+    """노드 이름, 소요 시간, 오류를 log 목록에 남긴다."""
+    def node(state):
+        entry, started = {"node": name, "error": None}, time.perf_counter()
+        try:
+            return fn(state)
+        except GraphBubbleUp:  # interrupt는 오류가 아니다
+            raise
+        except Exception as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            entry["seconds"] = round(time.perf_counter() - started, 3)
+            log.append(entry)
+    return node
+
+
+def build_graph(llm, log: list | None = None):
+    log = [] if log is None else log
+    g = StateGraph(TravelState)
+    retry = RetryPolicy(max_attempts=3)
+    for name, fn in nodes.make_llm_nodes(llm).items():
+        g.add_node(name, _logged(name, fn, log), retry_policy=retry)
+    for name in ["clarify", "check_data", "free_api", "verify_sources", "join", "optimize_route", "validate", "infeasible",
+                 "revise", "confirm", "apply_edit"]:
+        g.add_node(name, _logged(name, getattr(nodes, name), log))
+
+    g.add_conditional_edges(START, route_start, ["constraints", "edit_request", "apply_edit"])
+    g.add_conditional_edges("constraints", route_after_constraints,
+                            ["ask_user", "infeasible", "check_data"])
+    g.add_edge("ask_user", "clarify")
+    g.add_conditional_edges("check_data", route_after_check, ["free_api", "research_agent", "domain_agent"])
+    g.add_conditional_edges("free_api", route_after_free_api, ["research_agent", "domain_agent", "revise"])
+    g.add_edge("research_agent", "verify_sources")
+    g.add_conditional_edges("verify_sources", route_after_sources,
+                            ["check_data", "domain_agent", "infeasible", "revise"])
+    g.add_edge("clarify", "constraints")
+    g.add_edge("domain_agent", "join")
+    g.add_edge("join", "optimize_route")
+    g.add_edge("optimize_route", "validate")
+    g.add_conditional_edges("validate", route_after_validate,
+                            ["write_itinerary", "optimize_route", "infeasible"])
+    g.add_edge("write_itinerary", END)
+    g.add_edge("infeasible", END)
+    # 완성된 일정을 대화로 고치는 길
+    g.add_conditional_edges("edit_request", route_after_edit, ["free_api", "revise", "apply_edit", END])
+    g.add_conditional_edges("revise", lambda state: "propose" if state["proposal"] else END, ["propose", END])
+    g.add_edge("propose", "confirm")
+    g.add_edge("confirm", "apply_edit")
+    g.add_edge("apply_edit", END)
+    return g.compile(checkpointer=InMemorySaver())

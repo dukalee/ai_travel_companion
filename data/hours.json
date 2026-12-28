@@ -1,0 +1,231 @@
+{
+ "a01": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": [
+   0
+  ]
+ },
+ "a02": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "a03": {
+  "open": "09:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "a04": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": [
+   0
+  ]
+ },
+ "a05": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "a06": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "a07": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "r01": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "r02": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "r03": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "r04": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "r05": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "r06": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "x01": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "x02": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "x03": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "r07": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "r08": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "r09": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "ic01": {
+  "open": "09:00",
+  "close": "19:00",
+  "closed_weekdays": []
+ },
+ "ic02": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "ic03": {
+  "open": "05:00",
+  "close": "22:50",
+  "closed_weekdays": []
+ },
+ "ic11": {
+  "open": "00:00",
+  "close": "23:59",
+  "closed_weekdays": []
+ },
+ "ic12": {
+  "open": "10:00",
+  "close": "18:00",
+  "closed_weekdays": [
+   0
+  ]
+ },
+ "ic13": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": [
+   0
+  ]
+ },
+ "ic14": {
+  "open": "10:00",
+  "close": "18:00",
+  "closed_weekdays": [
+   0
+  ]
+ },
+ "ic15": {
+  "open": "10:00",
+  "close": "18:00",
+  "closed_weekdays": []
+ },
+ "ic16": {
+  "open": "11:00",
+  "close": "20:00",
+  "closed_weekdays": []
+ },
+ "ic17": {
+  "open": "09:00",
+  "close": "18:00",
+  "closed_weekdays": [
+   0
+  ]
+ },
+ "ic21": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": [
+   1
+  ]
+ },
+ "ic22": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": [],
+  "breaks": [
+   [
+    "14:30",
+    "16:00"
+   ]
+  ]
+ },
+ "ic23": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": [
+   3
+  ],
+  "breaks": [
+   [
+    "16:00",
+    "17:00"
+   ]
+  ],
+  "min_party": 2
+ },
+ "ic24": {
+  "open": "10:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "ic25": {
+  "open": "09:50",
+  "close": "21:15",
+  "closed_weekdays": []
+ },
+ "ic26": {
+  "open": "10:30",
+  "close": "21:20",
+  "closed_weekdays": []
+ },
+ "ic27": {
+  "open": "10:30",
+  "close": "20:30",
+  "closed_weekdays": []
+ },
+ "ic28": {
+  "open": "11:00",
+  "close": "21:00",
+  "closed_weekdays": []
+ },
+ "ich1": {
+  "open": "15:00",
+  "close": "23:59",
+  "closed_weekdays": []
+ },
+ "ich2": {
+  "open": "15:00",
+  "close": "23:59",
+  "closed_weekdays": []
+ },
+ "ich3": {
+  "open": "15:00",
+  "close": "23:59",
+  "closed_weekdays": []
+ }
+}

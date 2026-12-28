@@ -1,0 +1,151 @@
+import json
+import re
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+from travel_harness import tools, web
+
+from .fakes import FULL, FakeLLM
+
+
+@pytest.fixture
+def base():
+    server = web.make_server(FakeLLM({**FULL, "budget_krw": None}, FULL), port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def post(url, body, headers=None):
+    """NDJSON 스트림을 읽어 (이벤트 목록, 마지막 이벤트)를 돌려준다."""
+    request = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                     headers=headers or {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request) as response:
+        events = [json.loads(line) for line in response]
+    return events, events[-1]
+
+
+def test_page_is_served(base):
+    with urllib.request.urlopen(base + "/") as response:
+        assert "AI Travel Companion" in response.read().decode()
+
+
+def test_question_then_answer_returns_itinerary(base):
+    _, first = post(base + "/api/trip", {"text": "가온시 1박 2일"})
+    assert "예산" in first["question"]
+    _, done = post(base + "/api/answer", {"thread_id": first["thread_id"], "text": "20만원"})
+    assert "1일차" in done["response"]
+
+
+@pytest.mark.parametrize("headers", [
+    {"Content-Type": "text/plain"},
+    {"Content-Type": "application/json", "Host": "evil.example"},
+])
+def test_rejects_requests_other_sites_could_send(base, headers):
+    with pytest.raises(urllib.error.HTTPError) as error:
+        post(base + "/api/trip", {"text": "x"}, headers)
+    assert error.value.code == 403
+
+
+def test_answer_without_pending_question_is_rejected(base):
+    with pytest.raises(urllib.error.HTTPError) as error:
+        post(base + "/api/answer", {"thread_id": "nope", "text": "x"})
+    assert error.value.code == 400
+
+
+def test_port_already_in_use_is_an_error_not_a_silent_second_server(base):
+    port = int(base.rsplit(":", 1)[1])
+    with pytest.raises(OSError):
+        web.make_server(FakeLLM(), port=port).server_close()
+
+
+def nodes(events, status):
+    return [(e["node"], e.get("domain")) for e in events
+            if e["type"] == "node" and e["status"] == status]
+
+
+def test_stream_reports_each_node_as_it_runs(base):
+    events, first = post(base + "/api/trip", {"text": "가온시 1박 2일"})
+    assert nodes(events, "start") == [("constraints", None), ("ask_user", None), ("clarify", None)]
+    assert nodes(events, "wait") == [("clarify", None)]
+
+    events, done = post(base + "/api/answer", {"thread_id": first["thread_id"], "text": "20만원"})
+    started, finished = nodes(events, "start"), nodes(events, "done")
+    assert {d for n, d in started if n == "domain_agent"} == {
+        "attractions", "restaurants", "hotels", "activities"}
+    assert sorted(started, key=str) == sorted(finished, key=str)
+    assert [n for n, _ in finished][-4:] == ["join", "optimize_route", "validate", "write_itinerary"]
+    assert done["type"] == "response"
+
+
+def area_of(events):
+    return next(e["area"] for e in events if e["type"] == "node" and e["node"] == "constraints" and e["status"] == "done")
+
+
+def test_map_area_is_sent_while_still_talking(base):
+    events, last = post(base + "/api/trip", {"text": "가온시"})
+    assert last["type"] == "question"
+    area, stored = area_of(events), tools.search_places("가온시", "attractions")
+    assert area["name"] == "가온시"
+    assert min(p["lat"] for p in stored) - 0.2 < area["lat"] < max(p["lat"] for p in stored) + 0.2
+
+
+@pytest.mark.parametrize("lat, lon, shown", [(33.5, 126.5, True), (None, None, False), (999, 126.5, False)])
+def test_map_area_of_a_city_without_stored_places_comes_from_the_llm(lat, lon, shown):
+    trip = {**FULL, "destination": "제주", "budget_krw": None, "destination_lat": lat, "destination_lon": lon}
+    server = web.make_server(FakeLLM(trip), port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        events, _ = post(f"http://127.0.0.1:{server.server_address[1]}/api/trip", {"text": "제주"})
+        assert area_of(events) == ({"name": "제주", "lat": lat, "lon": lon} if shown else None)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_response_carries_rows_for_table_and_map(base):
+    _, first = post(base + "/api/trip", {"text": "가온시 1박 2일"})
+    _, done = post(base + "/api/answer", {"thread_id": first["thread_id"], "text": "20만원"})
+    assert done["cost_sum"] > 0 and done["itinerary"]
+    for item in done["itinerary"]:
+        assert {"day", "date", "name", "start", "end", "lat", "lon", "reason"} <= set(item)
+    assert any(item["reason"].startswith("설명-") for item in done["itinerary"])
+
+
+def test_response_carries_trip_conditions_for_budget_and_timetable(base):
+    _, first = post(base + "/api/trip", {"text": "가온시 1박 2일"})
+    _, done = post(base + "/api/answer", {"thread_id": first["thread_id"], "text": "20만원"})
+    trip = done["trip"]
+    assert (trip["destination"], trip["days"], trip["budget_krw"]) == (
+        FULL["destination"], FULL["days"], FULL["budget_krw"])
+    assert trip["party_size"] >= 1 and trip["start_time"] < trip["end_time"]
+
+
+def test_home_pins_outside_files_by_version_and_hash(base):
+    with urllib.request.urlopen(base + "/") as response:
+        page = response.read().decode()
+    tags = re.findall(r'<(?:script|link)[^>]*https://[^>]*>', page)
+    assert tags
+    for tag in tags:
+        assert re.search(r"@v?\d+\.\d+\.\d+/", tag) and 'integrity="sha384-' in tag
+
+
+def test_failed_plan_sends_no_rows():
+    server = web.make_server(FakeLLM({**FULL, "budget_krw": 10000}), port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        _, done = post(f"http://127.0.0.1:{server.server_address[1]}/api/trip", {"text": "x"})
+        assert "itinerary" not in done and "예산" in done["response"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_small_screen_hides_the_before_row_of_a_proposal(base):
+    with urllib.request.urlopen(base + "/") as response:
+        page = response.read().decode()
+    assert ".track.was" in page  # .track의 display:grid보다 앞서야 숨는다

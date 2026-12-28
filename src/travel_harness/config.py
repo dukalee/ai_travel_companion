@@ -1,0 +1,24 @@
+import os
+from pathlib import Path
+
+MODEL = "gpt-6-luna"  # 이 모델만 사용한다 (CLAUDE.md)
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+RESEARCH_DIR = DATA_DIR / "researched"  # 웹 조사 결과. 도시마다 JSON 하나
+RESEARCH_TTL_DAYS = 30
+WEB_SEARCH = {"type": "web_search",
+              "user_location": {"type": "approximate", "country": "KR", "timezone": "Asia/Seoul"}}
+MAX_SEARCHES = 6  # research_agent 호출 하나가 쓸 수 있는 도구 호출 수
+MAX_CLARIFY = 20  # 필수 조건이 찰 때까지 대화한다. 끝없이 이어질 때만 막는 안전 한도
+MAX_REPLAN = 2
+MAX_RESEARCH = 2  # 요청 하나에서 웹 조사를 하는 횟수. 꼭 필요한 장소가 모자랄 때만 두 번째를 한다
+
+
+def load_env(path: Path = DATA_DIR.parent / ".env") -> None:
+    """.env의 KEY=값을 환경 변수로 올린다. 이미 설정된 값은 그대로 둔다."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        key, sep, value = line.strip().partition("=")
+        value = value.strip().strip("\"'")
+        if sep and value and not key.startswith("#"):
+            os.environ.setdefault(key.strip(), value)

@@ -1,0 +1,264 @@
+"""python -m travel_harness.web [--demo]  →  http://127.0.0.1:8010"""
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from langgraph.types import Command
+
+from .cli import make_llm
+from .config import load_env
+from .demo import DemoLLM
+from .graph import build_graph, run_config
+from .nodes import TRIP_FIELDS
+from .spec import WORKFLOW
+
+PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+WORKFLOW_PAGE = (Path(__file__).parent / "workflow.html").read_text(encoding="utf-8")
+MAX_RUNS = 20
+# 마지막 이벤트가 실행 상태를 정한다. 나머지는 실행 중이다
+STATES = {"response": "done", "plan": "done", "reply": "done", "new_trip": "done",
+          "question": "waiting", "proposal": "waiting", "error": "error"}
+
+
+class Runs:
+    """최근 실행의 이벤트를 메모리에 둔다. workflow 페이지가 읽는다."""
+
+    def __init__(self):
+        self.lock, self.runs = threading.Lock(), OrderedDict()
+
+    def add(self, run_id, text, event):
+        with self.lock:
+            run = self.runs.setdefault(run_id, {"id": run_id, "text": text, "started": time.time(),
+                                                "state": "running", "events": []})
+            run["events"].append({**event, "at": round(time.time() - run["started"], 2)})
+            run["state"] = STATES.get(event["type"], "running")
+            while len(self.runs) > MAX_RUNS:
+                self.runs.popitem(last=False)
+
+    def close(self, run_id):
+        """답을 기다리던 실행을 끝낸다. 사용자가 수정안에 답하지 않고 다른 말을 했을 때 쓴다."""
+        with self.lock:
+            if (run := self.runs.get(run_id)) and run["state"] == "waiting":
+                run["state"] = "done"
+
+    def list(self):
+        with self.lock:
+            return [{k: r[k] for k in ("id", "text", "started", "state")}
+                    for r in reversed(self.runs.values())]
+
+    def read(self, run_id, after):
+        with self.lock:
+            run = self.runs.get(run_id)
+            return run and {**run, "events": run["events"][after:]}
+
+
+def _fields(node, kind, values):
+    """그 노드가 실제로 읽거나 쓰는 State 필드만 남긴다."""
+    if not isinstance(values, dict):
+        values = dict(values or [])
+    extra = ("domain", "count", "names") if kind == "reads" else ()
+    allowed = (*WORKFLOW["nodes"][node][kind], *extra)
+    return {k: values[k] for k in allowed if k in values}
+
+
+class Server(ThreadingHTTPServer):
+    # Windows에서는 이 옵션이 켜져 있으면 남이 쓰는 포트에도 조용히 붙는다
+    allow_reuse_address = os.name != "nt"
+    request_queue_size = 64  # 기본값 5는 화면 두 개가 함께 요청할 때 넘칠 수 있고, Windows는 넘치면 연결을 끊는다
+
+
+def make_server(llm, port=8000, note=""):
+    graph = build_graph(llm)
+    runs = Runs()
+    pending = set()  # 질문에 대한 답을 기다리는 thread_id
+    # 일정이 완성된 여행 {thread_id: 지금 실행 번호}. 실행 중에는 빼 두어 같은 여행을 동시에 고치지 못하게 한다
+    planned = {}
+
+    def next_step(path, body, text):
+        """요청을 (thread_id, 실행 번호, 그래프 입력)으로 바꾼다. 지금 할 수 없는 요청이면 None."""
+        thread_id = body.get("thread_id")
+        if path == "/api/trip" and text:
+            thread_id = uuid.uuid4().hex
+            return thread_id, thread_id, {"request": text}
+        if path == "/api/answer" and thread_id in pending:
+            pending.discard(thread_id)
+            return thread_id, thread_id, Command(resume=text)
+        if path not in ("/api/edit", "/api/decide") or not text or thread_id not in planned:
+            return None
+        values = graph.get_state(run_config(thread_id)).values
+        waiting, run_id = bool(values.get("proposal")), planned[thread_id]
+        if path == "/api/edit":
+            payload = {"message": text, "decision": None}
+        elif text in ("apply", "reject") and waiting:
+            payload = Command(resume=text)
+        elif text == "undo" and values.get("history"):
+            payload = {"message": None, "decision": "undo"}
+        else:
+            return None
+        if planned.pop(thread_id, None) is None:  # 그 사이 다른 요청이 먼저 가져갔다
+            return None
+        if isinstance(payload, dict):  # 승인은 수정안을 만든 실행을 잇고, 나머지는 새 실행이다
+            runs.close(run_id)
+            run_id = uuid.uuid4().hex
+        return thread_id, run_id, payload
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, code, body, kind="application/json"):
+            data = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+            data = data.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def local_host(self):
+            return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            if not self.local_host():
+                return self.send(404, {"error": "not found"})
+            if url.path == "/":
+                return self.send(200, PAGE.replace("__NOTE__", note), "text/html")
+            if url.path == "/workflow":
+                return self.send(200, WORKFLOW_PAGE, "text/html")
+            if url.path == "/api/workflow":
+                return self.send(200, WORKFLOW)
+            if url.path == "/api/runs":
+                return self.send(200, runs.list())
+            if url.path.startswith("/api/runs/"):
+                after = parse_qs(url.query).get("after", ["0"])[0]
+                run = runs.read(url.path.rsplit("/", 1)[1], int(after) if after.isdecimal() else 0)
+                if run:
+                    return self.send(200, run)
+            self.send(404, {"error": "not found"})
+
+        def do_POST(self):
+            raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000))
+            # 다른 웹사이트가 내 브라우저로 요청을 보내 API 비용을 쓰지 못하게 막는다
+            if not self.local_host() or self.headers.get("Content-Type") != "application/json":
+                return self.send(403, {"error": "forbidden"})
+            try:
+                body = json.loads(raw)
+                text = str(body["text"]).strip()
+                step = next_step(self.path, body, text)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                step = None
+            if not step:
+                return self.send(400, {"error": "잘못된 요청입니다"})
+            self.stream(*step, {"undo": "되돌리기"}.get(text, text) if self.path == "/api/decide" else text)
+
+        def emit(self, detail=None, **event):
+            """앱에는 event만, 실행 기록에는 노드가 주고받은 값(detail)까지 남긴다."""
+            runs.add(self.run_id, self.run_text, {**event, **(detail or {})})
+            try:
+                self.wfile.write((json.dumps(event, ensure_ascii=False) + "\n").encode())
+                self.wfile.flush()
+            except OSError:  # 앱 창을 닫아도 실행은 끝까지 기록한다
+                pass
+
+        def stream(self, thread_id, run_id, payload, text):
+            """그래프를 실행하며 노드 시작·종료를 한 줄에 하나씩 보낸다."""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.run_id, self.run_text = run_id, text
+            self.emit(type="run", run_id=run_id, text=text)
+            config, running, asked, last = run_config(thread_id), {}, None, None
+            editing = isinstance(payload, dict) and "decision" in payload or run_id != thread_id
+            try:
+                for mode, task in graph.stream(payload, config, stream_mode=["tasks", "custom"]):
+                    if mode == "custom":  # 노드 안의 LLM·도구 호출
+                        runs.add(run_id, text, task)
+                        continue
+                    if "triggers" in task:  # 시작
+                        data = task["input"] if isinstance(task["input"], dict) else {}
+                        info = {"node": task["name"], "domain": data.get("domain")}
+                        running[task["id"]] = (info, time.perf_counter())
+                        self.emit({"input": _fields(task["name"], "reads", data)},
+                                  type="node", status="start", **info)
+                        continue
+                    info, started = running.pop(task["id"])
+                    last = info["node"]
+                    seconds = round(time.perf_counter() - started, 2)
+                    if task.get("interrupts"):
+                        asked = task["interrupts"][0]["value"]
+                        status = "wait"
+                    else:
+                        status = "error" if task.get("error") else "done"
+                    output = _fields(info["node"], "writes", task.get("result")) if status == "done" else {}
+                    c = output.get("constraints")  # 대화 중에도 앱이 그 지역을 지도에 보여 준다
+                    area = {"area": c["center"] and {"name": c["destination"], **c["center"]}} if c else {}
+                    self.emit({"output": output}, type="node", status=status, seconds=seconds, **info, **area)
+                values = graph.get_state(config).values
+                if asked and "question" in asked:
+                    pending.add(thread_id)
+                    self.emit(type="question", thread_id=thread_id, question=asked["question"])
+                elif asked:
+                    offer = asked["proposal"]
+                    self.emit(type="proposal", thread_id=thread_id, **{k: offer[k] for k in (
+                        "title", "message", "itinerary", "cost_sum", "unmet_wishes", "trip")})
+                elif editing and last != "apply_edit":
+                    edit = values["edit"]
+                    self.emit(type="new_trip" if edit["action"] == "new_trip" else "reply", thread_id=thread_id,
+                              response=values["response"], request=edit.get("new_request"))
+                elif editing:
+                    self.emit(type="plan", thread_id=thread_id, response=values["response"], can_undo=bool(values.get("history")),
+                              itinerary=values["itinerary"], unmet_wishes=values["unmet_wishes"], cost_sum=values["cost_sum"],
+                              trip={k: values["constraints"][k] for k in TRIP_FIELDS})
+                else:
+                    rows = {} if values.get("violations") or values.get("missing") else {
+                        "itinerary": values["itinerary"], "unmet_wishes": values["unmet_wishes"], "cost_sum": values["cost_sum"],
+                        "trip": {k: values["constraints"][k] for k in TRIP_FIELDS}}
+                    self.emit(type="response", thread_id=thread_id,
+                              response=values["response"], **rows)
+            except Exception as exc:  # 모델 호출 실패 등을 화면에 보여 준다
+                print(f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                for info, _ in running.values():
+                    self.emit(type="node", status="error", **info)
+                self.emit(type="error", error=f"실행 실패: {type(exc).__name__}")
+            finally:
+                values = graph.get_state(config).values
+                if values.get("itinerary") and not values.get("violations") and not values.get("missing"):
+                    planned[thread_id] = run_id
+
+    return Server(("127.0.0.1", port), Handler)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="travel_harness.web")
+    parser.add_argument("--port", type=int, default=8010)
+    parser.add_argument("--demo", action="store_true", help="API 키 없이 고정 결과로 실행")
+    args = parser.parse_args(argv)
+    if not args.demo and not os.environ.get("OPENAI_API_KEY"):
+        print("OPENAI_API_KEY를 설정하거나 --demo로 실행하세요.")
+        return 2
+    note = ("데모 모드: 입력과 상관없이 '가온시 1박 2일 20만원' 결과가 나옵니다. 가온시는 가상 도시라 지도 위치는 실제와 다릅니다."
+            if args.demo else "모델: gpt-6-luna. 처음 요청하는 도시는 웹에서 조사하므로 1~2분 걸립니다. 요금과 시간은 방문 전에 확인하세요.")
+    try:
+        server = make_server(DemoLLM(delay=0.7) if args.demo else make_llm(), args.port, note)
+    except OSError:
+        print(f"{args.port}번 포트를 이미 사용 중입니다. --port로 다른 번호를 지정하세요.")
+        return 1
+    print(f"http://127.0.0.1:{args.port}", flush=True)
+    server.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    load_env()
+    raise SystemExit(main())

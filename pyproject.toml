@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "travel-harness"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["langgraph>=1.3,<2", "langchain-core>=1.9,<2", "langchain-openai>=1.8,<2", "pydantic>=2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+travel_harness = ["page.html", "workflow.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -61,6 +61,19 @@ def test_app_gets_what_was_read_from_the_talk_every_turn(base):
     assert read(events)["예산"] == "전체 200,000원"
 
 
+def test_last_check_sends_the_whole_list_for_the_box():
+    server = web.make_server(FakeLLM({**FULL, "confirmed": False}), port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        _, asked = post(f"http://127.0.0.1:{server.server_address[1]}/api/trip", {"text": "가온시 1박 2일"})
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert asked["type"] == "question" and asked["ready"]
+    assert dict(asked["facts"])["시간"] == "첫날 09:00 출발, 마지막 날 21:00까지 귀가"
+    assert all(f"{name}: {value}" in asked["question"] for name, value in asked["facts"])  # 박스와 정리글이 같다
+
+
 def test_answer_without_pending_question_is_rejected(base):
     with pytest.raises(urllib.error.HTTPError) as error:
         post(base + "/api/answer", {"thread_id": "nope", "text": "x"})
@@ -159,6 +172,7 @@ def test_plan_shows_the_timetable_once_beside_the_map_with_a_color_per_leg(base)
     with urllib.request.urlopen(base + "/") as response:
         page = response.read().decode()
     assert '<section id="list"' in page and page.index('id="list"') < page.index('id="map"')
+    assert page.index('id="line"') < page.index('id="list"')  # 모든 날을 한눈에 보는 타임라인
     assert 'id="grid"' not in page and 'id="rows"' not in page  # 같은 일정을 두 번 보여 주지 않는다
     colors = re.findall(r"#[0-9a-f]{6}", re.search(r"LEG_COLORS = \[(.*?)\]", page)[1])
     assert len(set(colors)) == len(colors) >= 8
@@ -170,4 +184,11 @@ def test_home_shows_the_title_and_start_button_then_the_first_question(base):
     assert '<body data-state="home"' in page and "[data-state=home]>:not(.begin){display:none!important}" in page
     begin = re.search(r'<main class="begin".*?</main>', page, re.S).group(0)
     assert re.sub(r"<[^>]+>|\s+", " ", begin).split() == ["AI", "Travel", "Companion", "시작하기"]
-    assert '<template id="opening">어디로 여행을 가실 예정이실까요?</template>' in page and 'id="from"' not in page
+    routes = json.loads(re.search(r"const ROUTES = (\[.*?\]);\n", page)[1])  # 길은 미리 받아 두어 열 때마다 길찾기 서버를 부르지 않는다
+    assert len(routes) >= 5 and all(r["from"] != r["to"] and len(r["line"]) > 50 for r in routes)
+    assert "경로 FOSSGIS OSRM" in page[page.index("function titleMap"):page.index("const intro")]
+    assert '<template id="opening">어디로 여행을 가실 예정이실까요?</template>' in page
+    # 채팅창 맨 위에서 출발지와 도착지를 먼저 적는다
+    chat = page[page.index('<section class="chat"'):]
+    assert chat.index('id="depart"') < chat.index('id="arrive"') < chat.index('id="log"') < chat.index('id="text"')
+    assert re.search(r'id="depart" required', chat) and re.search(r'id="arrive" required', chat)

@@ -15,7 +15,7 @@ dev = ["pytest>=8"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-travel_harness = ["page.html", "workflow.html"]
+travel_harness = ["page.html", "title.js", "workflow.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

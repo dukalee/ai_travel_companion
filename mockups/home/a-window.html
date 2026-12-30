@@ -1,0 +1,15 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="base.css"><title>A. 차창</title>
+<style>
+body{display:grid;grid-template-rows:minmax(0,1fr) auto;background:#fff}
+.view{overflow:hidden;position:relative}.train{display:flex;height:100%;width:max-content;animation:ride 90s linear infinite}.view:hover .train{animation-play-state:paused}@keyframes ride{to{transform:translateX(-50%)}}
+figure{height:100%;margin-right:8px;display:grid;grid-template-rows:minmax(0,1fr) auto}figure img{height:100%;aspect-ratio:3/2;object-fit:cover;display:block;background:#dfe6ec}figcaption{padding:10px 2px 0;font-size:15.5px;font-weight:680}figcaption span{font-weight:400;color:#56607c;margin-left:7px}
+.foot{padding:3.2vh 3vw 4vh}h1{font-size:10.45vw;white-space:nowrap}.row{display:flex;justify-content:space-between;align-items:center;margin-top:3.4vh}.go{background:#2f4fd8;color:#fff}.credit{font-size:13.5px;color:#56607c}
+@media(max-width:700px){h1{font-size:17.4vw;white-space:normal}.foot{padding:26px 20px 28px}.row{margin-top:26px}}
+@media(prefers-reduced-motion:reduce){.train{animation:none}}
+</style></head><body><div class="view"><div class="train" id="train"></div></div><main class="foot"><h1>AI Travel Companion</h1><div class="row"><button class="go">시작하기</button><p class="credit">사진 한국관광공사</p></div></main>
+<script>
+const K = 'https://tong.visitkorea.or.kr/cms/resource/';
+const SHOTS = [['66/2618366_image2_1.jpg', '도담삼봉', '단양'], ['14/4136314_image2_1.jpg', '정동진 레일바이크', '강릉'], ['33/4119533_image2_1.jpg', '경포대', '강릉'], ['79/3571879_image2_1.jpg', '강문어화횟집', '강릉'], ['77/3349677_image2_1.jpg', '하슬라아트월드', '강릉'], ['20/4143320_image2_1.JPG', '오죽헌', '강릉'], ['99/2903099_image2_1.jpg', '스카이베이호텔 경포', '강릉']];
+const one = (hide) => SHOTS.map(([u, n, c]) => `<figure${hide ? ' aria-hidden="true"' : ''}><img src="${K + u}" alt="${n}"><figcaption>${n}<span>${c}</span></figcaption></figure>`).join('');
+document.querySelector('#train').innerHTML = one() + one(true);
+</script></body></html>

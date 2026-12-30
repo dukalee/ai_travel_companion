@@ -1,0 +1,32 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="base.css"><title>C. 하루</title>
+<style>
+body{display:grid;grid-template-rows:minmax(0,1fr) auto;background:linear-gradient(var(--a),var(--b));color:var(--t)}
+main{display:grid;grid-template-columns:minmax(0,1fr) min(46vw,82vh);gap:4vw;align-items:center;padding:5vh 4.5vw 0}h1{font-size:min(8.3vw,16.5vh)}h1 span{display:block}.go{background:var(--t);color:var(--g);margin-top:4.6vh}
+.shot{position:relative;aspect-ratio:3/2}.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .9s;border-radius:4px}.shot img.on{opacity:1}.now{position:absolute;left:0;top:calc(100% + 12px);font-size:20px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}.now span{font-weight:450;margin-left:10px}
+.day{position:relative;height:24vh;min-height:170px;margin:0 4.5vw}.rail{position:absolute;left:0;right:0;bottom:62px;height:14px}.rail i{position:absolute;top:0;bottom:0;border-radius:7px}.rail .at{background:var(--t);opacity:.24;border-radius:3px}.rail .at.past{opacity:1}.rail .ride{top:3px;bottom:3px}
+.hour{position:absolute;bottom:26px;font-size:14px;transform:translateX(-50%);font-variant-numeric:tabular-nums;opacity:.85}.credit{position:absolute;right:0;bottom:4px;font-size:12.5px;opacity:.85}
+.sun{position:absolute;bottom:53px;width:32px;height:32px;margin-left:-16px;border-radius:50%;background:var(--s);box-shadow:0 0 0 7px color-mix(in srgb,var(--s) 35%,transparent)}
+@media(max-width:700px){main{grid-template-columns:1fr;gap:26px;padding:30px 20px 0;align-content:start}h1{font-size:16.8vw}.go{margin-top:24px}.shot{width:100%}.now{font-size:16.5px}.day{margin:0 20px;height:128px;min-height:0}.hour:nth-of-type(odd){display:none}}
+</style></head><body><main><div><h1><span>AI</span><span>Travel</span><span>Companion</span></h1><button class="go">시작하기</button></div><figure class="shot" id="shot"><figcaption class="now" id="now"></figcaption></figure></main><div class="day" id="day" aria-hidden="true"><div class="rail" id="rail"></div><div class="sun" id="sun"></div><span class="credit">사진 한국관광공사</span></div>
+<script>
+const $ = (s) => document.querySelector(s), K = 'https://tong.visitkorea.or.kr/cms/resource/', FROM = 540, TO = 1260;
+// [도착, 머무는 분, 이름, 사진, 도착할 때까지 이동한 분, 이동 색]
+const DAY = [[551, 45, '경포대', '33/4119533_image2_1.jpg', 11, '#1c5cff'], [606, 90, '오죽헌', '20/4143320_image2_1.JPG', 10, '#d9480f'], [712, 60, '동화가든', '20/3029720_image2_1.jpg', 16, '#0b7a55'], [800, 120, '하슬라아트월드', '77/3349677_image2_1.jpg', 28, '#b5178a'], [1050, 65, '강문어화횟집', '79/3571879_image2_1.jpg', 32, '#6f35cf'], [1124, 136, '스카이베이호텔 경포', '01/2903101_image2_1.jpg', 9, '#8a5a00']];
+const SKY = [[540, '#8fd0f2', '#f4fbfe', '#ffc928'], [780, '#4fb0ec', '#dcf1fb', '#ffd84a'], [960, '#79bfe6', '#fbeccb', '#ffc23d'], [1065, '#f08a4b', '#ffd9a0', '#ffef9f'], [1130, '#23356b', '#c4705a', '#ffe0b8'], [1190, '#0f1a3d', '#33457a', '#f4f1e2'], [1260, '#0f1a3d', '#33457a', '#f4f1e2']];
+const x = (m) => (m - FROM) / (TO - FROM) * 100 + '%', hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), mix = (a, b, k) => 'rgb(' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * k)) + ')';
+const clock = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0');
+$('#rail').innerHTML = DAY.map(([at, stay, , , ride, c]) => `<i class="ride" style="left:${x(at - ride)};width:${ride / 7.2}%;background:${c}"></i><i class="at" style="left:${x(at)};width:calc(${stay / 7.2}% - 3px)"></i>`).join('');
+for (let h = 9; h <= 21; h++) $('#day').insertAdjacentHTML('beforeend', `<span class="hour" style="left:${x(h * 60)}">${h}시</span>`);
+$('#shot').insertAdjacentHTML('afterbegin', DAY.map((d) => `<img src="${K + d[3]}" alt="${d[2]}">`).join(''));
+const show = (m) => {
+  const i = Math.max(0, SKY.findIndex((s) => s[0] > m) - 1), [p, q] = [SKY[i], SKY[i + 1] || SKY[i]], k = (m - p[0]) / (q[0] - p[0] || 1), dark = m > 1105, root = document.body.style;
+  root.setProperty('--a', mix(p[1], q[1], k)); root.setProperty('--b', mix(p[2], q[2], k)); root.setProperty('--s', mix(p[3], q[3], k)); root.setProperty('--t', dark ? '#fff' : '#131a30'); root.setProperty('--g', dark ? '#131a30' : '#fff');
+  $('#sun').style.left = x(m); $('#sun').style.transform = `translateY(${-Math.sin((m - FROM) / (TO - FROM) * Math.PI) * $('#day').clientHeight * .5}px)`;
+  const n = Math.max(0, DAY.findLastIndex((d) => d[0] - d[4] / 2 <= m)), d = DAY[n];
+  document.querySelectorAll('#shot img').forEach((e, j) => e.classList.toggle('on', j === n)); document.querySelectorAll('.at').forEach((e, j) => e.classList.toggle('past', DAY[j][0] <= m));
+  $('#now').innerHTML = clock(Math.max(d[0], 0)) + '<span>' + d[2] + '</span>';
+};
+const at = new URLSearchParams(location.search).get('t');
+if (at || matchMedia('(prefers-reduced-motion:reduce)').matches) show(Number(at) || 810);
+else { const start = performance.now(), SPAN = 26000; const step = (now) => { show(FROM + ((now - start) % SPAN) / SPAN * (TO - FROM)); requestAnimationFrame(step); }; requestAnimationFrame(step); }
+</script></body></html>

@@ -1,0 +1,7 @@
+*{box-sizing:border-box}html,body{margin:0;height:100%}h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}button{font:inherit;color:inherit;cursor:pointer}
+:root{--ink:#171d33;--ink2:#56607c;--line:#dde1ec;--ai:#3450d6;--code:#0f6f5c;--me:#a35a00}
+body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;color:var(--ink);background:#fff;font-size:15px;line-height:1.5;word-break:keep-all;overflow-wrap:break-word}:focus-visible{outline:3px solid #1c6fe8;outline-offset:2px}
+.bar{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;padding:13px 24px;border-bottom:1px solid var(--line);background:#fff}.bar h1{font-size:19px;letter-spacing:-.02em}.bar p{color:var(--ink2);font-size:14px}.bar .key{margin-left:auto;display:flex;gap:16px;font-size:14px}
+.who{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:700;color:#fff;background:var(--k)}.ai{--k:var(--ai)}.code{--k:var(--code)}.me{--k:var(--me)}
+.btn{border:1.5px solid #c3cbe6;background:#fff;border-radius:999px;padding:6px 16px;font-weight:650;font-size:14.5px}.btn.go{background:var(--ink);border-color:var(--ink);color:#fff}
+.src{width:100%;border-collapse:collapse;font-size:14px}.src th{text-align:left;font-weight:600;color:var(--ink2);padding:3px 12px 5px 0}.src td{border-top:1px solid var(--line);padding:5px 12px 5px 0;vertical-align:top}.src td:nth-child(2){font-weight:650}

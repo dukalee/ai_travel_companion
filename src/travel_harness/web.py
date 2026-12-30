@@ -18,10 +18,11 @@ from .config import load_env
 from .demo import DemoLLM
 from .graph import build_graph, run_config
 from . import place_info, roads, tools
-from .nodes import OPENING, TRIP_FIELDS, facts
+from .nodes import OPENING, TRIP_FIELDS, facts, summarize
 from .spec import WORKFLOW
 
-PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+TITLE = (Path(__file__).parent / "title.js").read_text(encoding="utf-8")  # 타이틀 화면의 지도와 미리 받아 둔 길
+PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8").replace("__TITLE__", TITLE)
 WORKFLOW_PAGE = (Path(__file__).parent / "workflow.html").read_text(encoding="utf-8")
 MAX_RUNS = 20
 # 마지막 이벤트가 실행 상태를 정한다. 나머지는 실행 중이다
@@ -264,8 +265,10 @@ def make_server(llm, port=8000, note=""):
                 values = graph.get_state(config).values
                 if asked and "question" in asked:
                     pending.add(thread_id)
+                    # 마지막 정리는 앱이 '읽은 정보' 박스에 펼쳐 보여 준다. 대화에 같은 목록을 되풀이하지 않는다
+                    final = {"facts": facts(values["constraints"], final=True)} if asked["ready"] and asked["question"] == summarize(values)["question"] else {}
                     self.emit(type="question", thread_id=thread_id, question=asked["question"],
-                              ask=(asked["missing"] or [None])[0], ready=asked["ready"], suggestions=asked["suggestions"])
+                              ask=(asked["missing"] or [None])[0], ready=asked["ready"], suggestions=asked["suggestions"], **final)
                 elif asked:
                     offer = asked["proposal"]
                     self.emit(type="proposal", thread_id=thread_id, **{k: offer[k] for k in (
@@ -306,7 +309,7 @@ def main(argv=None) -> int:
         print("OPENAI_API_KEY를 설정하거나 --demo로 실행하세요.")
         return 2
     note = ("데모 모드: 입력과 상관없이 '가온시 1박 2일 20만원' 결과가 나옵니다. 가온시는 가상 도시라 지도 위치는 실제와 다릅니다."
-            if args.demo else "모델: gpt-6-luna. 처음 요청하는 도시는 공공데이터에서 찾으므로 1분쯤 걸립니다. 요금과 시간은 방문 전에 확인하세요. 길을 찾으려고 출발지와 장소의 좌표를 길찾기 서버(FOSSGIS)에 보냅니다.")
+            if args.demo else "")
     try:
         server = make_server(DemoLLM(delay=0.7) if args.demo else make_llm(), args.port, note)
     except OSError:

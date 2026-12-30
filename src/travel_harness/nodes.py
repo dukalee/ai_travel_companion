@@ -90,8 +90,8 @@ def length(days):
     return f"{days - 1}박 {days}일" if days > 1 else "당일"
 
 
-def facts(c):
-    """대화에서 지금까지 읽은 조건을 [이름, 값]으로. 아직 말하지 않은 것은 값이 None이다. 앱의 정보 박스와 마지막 정리가 함께 쓴다."""
+def facts(c, final=False):
+    """대화에서 지금까지 읽은 조건을 [이름, 값]으로. 아직 말하지 않은 것은 값이 None이다. 앱의 정보 박스와 마지막 정리(final)가 함께 쓴다."""
     base = tools.defaults()
 
     def words(found, key=None, otherwise="맡김"):
@@ -100,26 +100,24 @@ def facts(c):
     party = ([f'{c["party_size"]}명'] if c["party_size"] else []) + c["companions"]
     pace = c["pace"] or ("normal" if c["want_to_do"] is not None else None)
     times = (c["start_time"], c["end_time"])
+    ride = {"car": "자가용", "transit": "대중교통"}.get(c["transport"])
+    if ride and (way := c.get("transfer")):
+        ride += f', 편도 약 {way["minutes"] // 60}시간 {way["minutes"] % 60}분 (추정)' if way["minutes"] >= 60 else f', 편도 약 {way["minutes"]}분 (추정)'
     rows = [("도착지", c["destination"] or None), ("출발지", c["origin"] or None), ("날짜", _dates(c)), ("인원", words(party)),
-            ("교통수단", {"car": "자가용", "transit": "대중교통"}.get(c["transport"])),
+            ("교통수단", ride),
             ("목적", words([w for w in (c["purpose"], PACES.get(pace)) if w])),
             ("하고 싶은 것", words([*c["must_visit"], *(c["want_to_do"] or [])], "want_to_do")),
             ("식사", words([*(c["want_to_eat"] or []), *c["meal_requests"]], "want_to_eat", "맡김 (평점 높은 곳부터)" if config.WEB_SEARCH_ON else "맡김")),
             *([("피할 것", _list(c["avoid"]))] if c["avoid"] else []),
             *([("숙소", words(tools.stay_unmet({}, c), "want_to_stay"))] if c["days"] != 1 else []),
             ("예산", c["budget_krw"] and f'전체 {c["budget_krw"]:,}원'),
-            *([("시간", f"첫날 {times[0]} 출발, 마지막 날 {times[1]}까지 귀가")] if times != (base["start_time"], base["end_time"]) else [])]
+            *([("시간", f"첫날 {times[0]} 출발, 마지막 날 {times[1]}까지 귀가")] if final or times != (base["start_time"], base["end_time"]) else [])]
     return [list(row) for row in rows]
 
 
 def summarize(state):
     """모은 조건을 정리해 보여 주고 이대로 짤지 묻는다. 빠뜨리거나 지어내지 않게 코드가 쓴다."""
-    c = state["constraints"]
-    rows = dict(facts(c))
-    if way := c["transfer"]:
-        rows["출발지"] += f' (편도 약 {way["minutes"]}분 추정)'
-    rows["시간"] = f'첫날 {c["start_time"]} 출발, 마지막 날 {c["end_time"]}까지 귀가'
-    text = "\n".join(f"{name}: {value}" for name, value in rows.items())
+    text = "\n".join(f"{name}: {value}" for name, value in facts(state["constraints"], final=True))
     return {"question": f"말씀하신 조건을 정리했습니다.\n{text}\n이대로 일정을 짤까요? 바꾸거나 더할 것이 있으면 말씀해 주세요."}
 
 

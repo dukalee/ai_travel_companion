@@ -1,0 +1,30 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="detail.css"><title>자세히 C. 실행 기록</title>
+<style>
+body{display:grid;grid-template-columns:290px minmax(0,1fr) 330px;grid-template-rows:auto minmax(0,1fr);height:100vh}.bar{grid-column:1/-1}
+nav{overflow:auto;border-right:1px solid var(--line);padding:10px 0 20px}nav button{display:grid;grid-template-columns:26px 10px minmax(0,1fr);gap:9px;align-items:center;width:100%;border:0;background:none;text-align:left;padding:6px 16px;font-size:15px;line-height:1.35;position:relative}nav button>span{font-size:13px;color:var(--ink2);text-align:right;font-variant-numeric:tabular-nums}nav i{width:10px;height:10px;border-radius:50%;background:var(--k)}nav b{font-weight:620}nav small{display:block;font-size:13px;color:var(--ink2);font-weight:400}nav button:hover{background:#f3f5fb}nav .on{background:#e9edfb;box-shadow:inset 4px 0 0 var(--ink)}nav .again small{color:#a33a00;font-weight:600}nav .par{padding-left:34px}
+main{overflow:auto;background:#fff;padding:22px 34px 60px}main>*{max-width:860px}main h2{font-size:28px;letter-spacing:-.03em;margin:6px 0 4px}main h3{font-size:15.5px;margin:24px 0 8px}.sub{color:var(--ink2);font-size:14px}main .say{font-size:14.5px}
+.state{overflow:auto;border-left:1px solid var(--line);padding:18px 18px 40px;background:#f6f7fb}.state h2{font-size:17px}.state .val{background:#fff}.state .val>summary{background:#fff;display:flex;justify-content:space-between;gap:8px;font-size:14px}.state .val>summary small{text-align:right}.state .new{border:2px solid #d99a00}.state .new>summary{background:#fff6da}.state .sub{margin:3px 0 12px}
+.nav2{display:flex;gap:8px;margin-top:14px}
+</style></head><body><header class="bar"><h1>Workflow 자세히</h1><p>실제로 일어난 순서입니다. ↑ ↓ 키로 넘길 수 있습니다.</p></header><nav id="nav" aria-label="실행 순서"></nav><main id="main" aria-live="polite"></main><aside class="state" id="state"></aside>
+<script src="data.js"></script><script src="base.js"></script><script src="detail.js"></script><script src="detail-base.js"></script>
+<script>
+$('.bar').insertAdjacentHTML('beforeend', KEY);
+const tell = (l) => { const o = l.output || {}; return l.domain ? AREA[l.domain] + ' ' + brief(Object.values(o.candidates || {})[0]) + ' 고름' : l.node === 'validate' ? (went && !empty(o.violations) ? '고칠 점 ' + brief(o.violations) : '통과 여부 검사') : o.cost_sum ? won(o.cost_sum) : l.round > 1 ? l.round + '번째' : N[l.node].kind === 'me' ? '답함' : Object.keys(o).slice(0, 2).map((k) => KO[k]).join(', '); };
+const won = (n) => n.toLocaleString('ko-KR') + '원';
+$('#nav').innerHTML = L.map((l, i) => `<button class="${N[l.node].kind}${l.round > 1 ? ' again' : ''}${l.domain ? ' par' : ''}" data-i="${i}"><span>${i + 1}</span><i></i><b>${N[l.node].who}<small>${esc(tell(l))}${l.round > 1 && !tell(l).includes('번째') ? ', ' + l.round + '번째' : ''}</small></b></button>`).join('');
+let now = 0;
+function pick(i) {
+  now = Math.max(0, Math.min(L.length - 1, i)); const l = L[now], n = N[l.node], state = {};
+  L.slice(0, now + 1).forEach((o) => Object.entries(o.output || {}).forEach(([k, v]) => { state[k] = k === 'candidates' ? {...state[k], ...v} : v; }));
+  $$('#nav button').forEach((b) => b.classList.toggle('on', +b.dataset.i === now)); $('#nav .on').scrollIntoView({block: 'nearest'});
+  const next = L[now + 1], edge = next && X.edges.find((e) => e.from === l.node && e.to === next.node);
+  $('#main').innerHTML = `${who(n)} <span class="sub">${now + 1} / ${L.length}</span><h2>${n.who}${l.domain ? ' (' + AREA[l.domain] + ')' : ''}${l.round > 1 ? ', ' + l.round + '번째' : ''}</h2><p>${n.does}</p><h3>받은 값</h3>${vals(l.input)}<h3>${l.calls.some((c) => c.type === 'llm') ? 'AI와 주고받은 말' : '하는 동안 부른 함수'}</h3>${calls(l) || '<p class="sub">부른 것이 없습니다.</p>'}<h3>남긴 값</h3>${vals(l.output, 1)}<h3>다음</h3><p>${next ? `<b>${N[next.node].who}</b>${edge?.when ? '. ' + edge.when : ''}` : '앱 화면에 결과를 보여 줍니다.'}</p><div class="nav2"><button class="btn" data-m="-1">이전</button><button class="btn go" data-m="1">다음 단계</button></div><details class="val" style="margin-top:24px"><summary>이 단계의 설정</summary><div>${config(l.node)}${sources(n)}</div></details>`;
+  $('#main').scrollTop = 0;
+  const fresh = Object.keys(l.output || {}), rows = Object.entries(state).filter(([, v]) => !empty(v)).sort((a, b) => fresh.includes(b[0]) - fresh.includes(a[0]));
+  $('#state').innerHTML = `<h2>이때까지 모인 데이터</h2><p class="sub">노란 것은 이 단계가 바꾼 것</p>` + rows.map(([k, v]) => `<details class="val${fresh.includes(k) ? ' new' : ''}"><summary>${KO[k]}<small>${esc(brief(v))}</small></summary><div class="v">${view(v)}</div></details>`).join('');
+}
+$('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
+$('#main').onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) pick(now + +b.dataset.m); };
+addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick(now + (e.key === 'ArrowDown' ? 1 : -1)); } });
+pick(L.findIndex((l) => l.node === 'plan_route'));
+</script></body></html>

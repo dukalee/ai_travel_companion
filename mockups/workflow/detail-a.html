@@ -1,0 +1,31 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="detail.css"><link rel="stylesheet" href="metro.css"><title>자세히 A. 노선도</title>
+<style>
+body{display:grid;grid-template-columns:minmax(0,1fr) 450px;grid-template-rows:auto auto minmax(0,1fr);height:100vh}.bar{grid-column:1/-1}.pane{grid-column:2;grid-row:2/4;border-left:1px solid var(--line)}
+.map{overflow:hidden;border-bottom:1px solid var(--line)}.map svg{width:100%;height:auto;max-height:50vh;min-width:0;display:block}.st{pointer-events:bounding-box;cursor:pointer}.st .t{display:none}.st .n{font-size:18px}.dim .ln{opacity:.35}.dim .ln.off{opacity:.2}.dim .back,.dim .note{opacity:.45}.dim .st{opacity:.5}.dim .st.near,.dim .st.on{opacity:1}
+.hub{display:grid;grid-template-columns:minmax(0,1fr) 190px minmax(0,1.25fr);align-items:center;overflow:auto;padding:14px 24px 20px;background:#fff}.hub ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}.hub li{display:grid;align-items:center}.hub .from li{grid-template-columns:minmax(0,1fr) 34px}.hub .to li{grid-template-columns:34px minmax(0,1fr)}
+.hub li>i{height:3px;background:var(--d);position:relative}.hub li>i:after{content:"";position:absolute;right:0;top:-5px;border:6.5px solid transparent;border-left:9px solid var(--d);border-right:0}.hub li.no>i{background:repeating-linear-gradient(90deg,var(--d) 0 5px,transparent 5px 9px)}.from{--d:#b06200;border-right:3px solid #b06200;padding:4px 0!important}.to{--d:#2f4fdc;border-left:3px solid #2f4fdc;padding:4px 0!important}
+.hub li button{border:1.5px solid var(--line);border-radius:10px;background:#fff;text-align:left;padding:7px 13px;font-size:14px;line-height:1.4;width:100%}.hub li button:hover{border-color:var(--d)}.hub li button b{font-size:15px}.hub li button span{display:block;color:var(--ink2)}.hub li.no button{border-style:dashed}.hub li em{font-style:normal;font-size:12.5px;font-weight:650;color:#0a5c41;background:#dff3ea;border-radius:999px;padding:1px 8px;margin-left:7px}
+.hub .me2{border:2.5px solid var(--ink);border-radius:14px;padding:14px;text-align:center;margin:0 12px}.hub .me2 h2{font-size:18px;line-height:1.3;margin:7px 0 0}
+</style></head><body><header class="bar"><h1>Workflow 자세히</h1><p>역을 누르면 아래에 들어오는 길과 나가는 길이, 오른쪽에 실제로 주고받은 값이 나옵니다. 점선은 이번에 안 간 길입니다.</p></header><div class="map" id="map"></div><section class="hub" id="hub" aria-label="이어진 길"></section><aside class="pane" id="pane" aria-live="polite"></aside>
+<script src="data.js"></script><script src="base.js"></script><script src="detail.js"></script><script src="detail-base.js"></script><script src="metro.js"></script>
+<script>
+drawMap(); const svg = $('#map svg'); svg.classList.add('dim'); svg.setAttribute('viewBox', '0 40 1500 620');
+let now = 'validate', run = 0;
+function overlay(k) {
+  const list = (d) => X.edges.filter((e) => (d === 'from' ? e.to : e.from) === k).sort((a, b) => went.has(b.from + '>' + b.to) - went.has(a.from + '>' + a.to));
+  const col = (d) => `<ul class="${d}">` + list(d).map((e) => { const o = d === 'from' ? e.from : e.to, yes = went.has(e.from + '>' + e.to), line = '<i></i>'; return `<li class="${yes ? '' : 'no'}">${d === 'to' ? line : ''}<button data-go="${o}"><b>${nameOf(o)}</b>${yes ? '<em>이번에 지나감</em>' : ''}${e.when ? `<span>${e.when}</span>` : ''}${e.fields.length ? `<span>넘기는 것: ${e.fields.map((f) => KO[f]).join(', ')}</span>` : ''}</button>${d === 'from' ? line : ''}</li>`; }).join('') + '</ul>';
+  $('#hub').innerHTML = (list('from').length ? col('from') : '<span></span>') + `<div class="me2">${who(N[k])}<h2>${N[k].who}</h2></div>` + (list('to').length ? col('to') : '<span></span>');
+  const near = new Set(X.edges.filter((e) => e.from === k || e.to === k).flatMap((e) => [e.from, e.to]));
+  $$('.st').forEach((g) => { g.classList.toggle('on', g.dataset.k === k); g.classList.toggle('near', near.has(g.dataset.k)); });
+}
+function pick(k, r = 0) {
+  now = k; run = r; overlay(k); const n = N[k], l = L.filter((o) => o.node === k)[r];
+  $('#pane').innerHTML = `${who(n)} <span class="sub">${runTime(k)}</span><h2>${n.who}</h2><p>${n.does}</p><h3>이번 실행에서 주고받은 값</h3>${l ? runTabs(k, r) + `<p class="sub">받은 값</p>${vals(l.input)}${l.calls.length ? `<p class="sub">하는 동안</p>${calls(l)}` : ''}<p class="sub">남긴 값</p>${vals(l.output)}` : '<p class="sub">이번에는 지나가지 않아 값이 없습니다.</p>'}${n.sources.length ? `<h3>분야별로 부르는 곳</h3>${sources(n)}` : ''}<h3>설정</h3>${config(k)}`;
+  $('#pane').scrollTop = 0;
+}
+$('#hub').onclick = (e) => { const g = e.target.closest('[data-go]'); if (g && g.dataset.go !== 'start') pick(g.dataset.go); };
+$('#map').onclick = (e) => { const g = e.target.closest('.st'); if (g) pick(g.dataset.k); };
+$('#map').onkeydown = (e) => { const g = e.target.closest('.st'); if (g && e.key === 'Enter') pick(g.dataset.k); };
+$('#pane').onclick = (e) => { const g = e.target.closest('[data-go]'), r = e.target.closest('[data-run]'); if (g && g.dataset.go !== 'start') pick(g.dataset.go); if (r) { const top = $('#pane').scrollTop; pick(now, +r.dataset.run); $('#pane').scrollTop = top; } };
+pick(now);
+</script></body></html>

@@ -1,0 +1,56 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css"><title>B. 바다까지</title>
+<style>
+body{background:#2450dc}#map{position:absolute!important;inset:0}.title{position:absolute;right:4.5vw;top:50%;transform:translateY(-54%);color:#fff;z-index:2}h1{font-size:min(8.2vw,17vh)}h1 span{display:block}.go{background:#fff;color:#1b3fc0;margin-top:4.5vh}
+.pin{font-weight:760;font-size:18px;letter-spacing:-.02em;display:flex;align-items:center;gap:8px;white-space:nowrap;color:#131a30;text-shadow:2px 0px 1px #f4f6fb,-2px 0px 1px #f4f6fb,0px 2px 1px #f4f6fb,0px -2px 1px #f4f6fb,1.5px 1.5px 1px #f4f6fb,-1.5px 1.5px 1px #f4f6fb,1.5px -1.5px 1px #f4f6fb,-1.5px -1.5px 1px #f4f6fb}.pin:before{content:"";width:16px;height:16px;border-radius:50%;background:#fff;border:5px solid #131a30}.pin.to:before{border-color:#ff5a1f}.pin{opacity:0!important;transition:opacity .35s}.pin.on{opacity:1!important}@media(min-width:701px){.pin.to{flex-direction:row-reverse}.pin.to:before{transform:translateY(34px)}}
+.sea{position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,transparent 50%,#2450dc 53%)}@media(max-width:700px){.sea{background:linear-gradient(0deg,transparent 56%,#2450dc 62%)}}
+.maplibregl-ctrl-attrib{font-size:12px!important}
+@media(max-width:700px){.title{left:22px;right:auto;top:34px;transform:none}h1{font-size:16.6vw}.go{margin-top:22px}}
+</style></head><body><div id="map" aria-hidden="true"></div><div class="sea"></div><main class="title"><h1><span>AI</span><span>Travel</span><span>Companion</span></h1><button class="go">시작하기</button></main>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script><script src="road.js"></script>
+<script>
+const SEA = '#2450dc', LAND = '#f4f6fb', phone = matchMedia('(max-width:700px)').matches, still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+(async () => {
+  const style = await (await fetch('https://tiles.openfreemap.org/styles/positron')).json();
+  // 바다와 땅, 큰 도로만 남긴다
+  style.layers = style.layers.filter((l) => l.type === 'background' || (l.type === 'fill' && l['source-layer'] === 'water') || (l.type === 'line' && l['source-layer'] === 'transportation' && /motorway|major|highway/.test(l.id)));
+  style.layers.forEach((l) => { if (l.type === 'background') l.paint = {'background-color': LAND}; if (l.type === 'fill') l.paint = {'fill-color': SEA}; if (l.type === 'line') l.paint = {'line-color': '#d5dcee', 'line-width': 1.4}; });
+  const turn = (r) => r.turn + (phone ? 92 : 0), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const map = new maplibregl.Map({container: 'map', style, interactive: false, attributionControl: {compact: false}, center: [128, 37.6], zoom: 7, bearing: turn(ROUTES[0])});
+  let now = ROUTES[0], left = false;
+  const view = (r) => map.cameraForBounds(r.line.reduce((box, p) => box.extend(p), new maplibregl.LngLatBounds(r.line[0], r.line[0])), {padding: phone ? {top: innerHeight * (r.room ? .56 : .5), bottom: 90, left: 60, right: 90} : {top: 120, bottom: 120, left: innerWidth * .07, right: innerWidth * (r.room || .57)}, bearing: turn(r)});
+  const pin = (cls) => { const e = document.createElement('div'); e.className = 'pin ' + cls; return [e, new maplibregl.Marker(cls === 'to' && !phone ? {element: e, anchor: 'right', offset: [13, -34]} : {element: e, anchor: 'left', offset: [-13, 0]}).setLngLat([0, 0]).addTo(map)]; };
+  const line = (coordinates) => map.getSource('road').setData({type: 'Feature', geometry: {type: 'LineString', coordinates}});
+  // 길을 k(0~1)만큼 그린다
+  const part = (r, k) => {
+    const long = r.long ??= r.line.reduce((sum, p, i) => [...sum, i ? sum[i - 1] + Math.hypot((p[0] - r.line[i - 1][0]) * .8, p[1] - r.line[i - 1][1]) : 0], []);
+    const d = long.at(-1) * k, i = Math.max(1, long.findIndex((x) => x >= d)), t = (d - long[i - 1]) / (long[i] - long[i - 1] || 1);
+    return [...r.line.slice(0, i), [0, 1].map((n) => r.line[i - 1][n] + (r.line[i][n] - r.line[i - 1][n]) * t)];
+  };
+  const draw = (r, ms) => new Promise((ok) => { const from = performance.now(); const step = (t) => { const k = Math.min(1, (t - from) / ms); line(part(r, k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)); k < 1 && !left ? requestAnimationFrame(step) : ok(); }; requestAnimationFrame(step); });
+  const fade = (on) => map.setPaintProperty('road', 'line-opacity', on ? 1 : 0);
+  map.jumpTo(view(now));
+  addEventListener('resize', () => { if (!left) map.jumpTo(view(now)); });
+  map.on('load', async () => {
+    map.addSource('road', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+    map.addLayer({id: 'road', type: 'line', source: 'road', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ff5a1f', 'line-width': 9, 'line-opacity': 1, 'line-opacity-transition': {duration: 350}}});
+    const [start, startAt] = pin('from'), [goal, goalAt] = pin('to');
+    for (let n = 0; !left; n = (n + 1) % ROUTES.length) {
+      now = ROUTES[n];
+      startAt.setLngLat(now.line[0]); goalAt.setLngLat(now.line.at(-1)); start.textContent = now.from; goal.textContent = now.to;
+      line([now.line[0], now.line[0]]); fade(true); start.classList.add('on');
+      if (still) { line(now.line); goal.classList.add('on'); return; }  // 움직임을 줄인 설정이면 첫 길만 보여 준다
+      await draw(now, 2400);
+      if (left) return;
+      goal.classList.add('on');
+      await wait(2200);
+      if (left) return;
+      fade(false); [start, goal].forEach((e) => e.classList.remove('on'));
+      await wait(400);
+      if (left) return;
+      map.easeTo({...view(ROUTES[(n + 1) % ROUTES.length]), duration: 1700});
+      await wait(1800);
+    }
+  });
+  document.querySelector('.go').onclick = () => { left = true; map.flyTo({center: now.line.at(-1), zoom: 11, bearing: 0, duration: 1600}); document.querySelector('.title').style.cssText = document.querySelector('.sea').style.cssText = 'opacity:0;transition:opacity .4s'; setTimeout(() => location.reload(), 3000); };
+})();
+</script></body></html>

@@ -98,6 +98,16 @@ def test_workflow_page_places_every_node(base):
         assert f"  {name}: [" in page
 
 
+def test_easy_map_has_every_station_and_only_real_routes(base):
+    page = get(base + "/workflow")
+    part = lambda start: page.split(start, 1)[1].split("\n};" if "STATIONS" in start else "\n];", 1)[0]
+    stations = set(re.findall(r"(\w+): \[\d+", part("const STATIONS = {")))
+    assert stations == set(WORKFLOW["nodes"]) - {"start"} == {s["node"] for g in WORKFLOW["easy"] for s in g["steps"]}
+    drawn = set(re.findall(r"'(\w+>\w+)'", part("const TRACKS = [")))
+    real = {f'{e["from"]}>{e["to"]}' for e in WORKFLOW["edges"]}
+    assert drawn and drawn <= real
+
+
 def test_app_page_links_to_workflow_and_has_no_graph(base):
     page = get(base + "/")
     assert "/workflow" in page and "data-node" not in page

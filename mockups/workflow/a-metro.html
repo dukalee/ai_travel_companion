@@ -1,0 +1,21 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="metro.css"><title>A. 노선도</title>
+<style>
+body{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh}
+.info{border-top:3px solid var(--c);display:grid;grid-template-columns:minmax(250px,1.2fr) repeat(3,minmax(150px,.8fr)) minmax(0,auto);gap:14px 30px;padding:16px 24px 18px;min-height:212px;max-height:44vh;overflow:auto}.info h2{font-size:21px;letter-spacing:-.02em;margin:5px 0 3px}.info h3{font-size:14px;color:var(--ink2);font-weight:600;margin-bottom:4px}.info li{font-weight:620;padding:2px 0}.info small{display:block;font-weight:400;font-size:13.5px;color:var(--ink2)}.info .res{font-weight:650;margin-top:8px}.info .bk{font-size:14px;color:var(--ink2);margin-top:6px}
+@media(max-width:1000px){.info{grid-template-columns:1fr 1fr}}
+</style></head><body><header class="bar"><h1>Workflow</h1><button class="btn go" id="play">이번 실행 재생</button><p>강릉 2박 3일. 진한 노선이 이번에 지나간 길입니다.</p></header><div class="map" id="map"></div><section class="info" id="info" aria-live="polite"></section>
+<script src="data.js"></script><script src="base.js"></script><script src="metro.js"></script>
+<script>
+$('.bar').insertAdjacentHTML('beforeend', KEY);
+drawMap();
+function pick(k) {
+  const n = N[k];
+  $$('.st').forEach((g) => g.classList.toggle('on', g.dataset.k === k));
+  $('#info').style.setProperty('--c', C[n.stage]);
+  $('#info').innerHTML = `<div>${who(n)} <span style="font-size:14px;color:var(--ink2)">${time(n)}</span><h2>${n.who}</h2><p>${n.does}</p>${n.result ? `<p class="res">이번 결과: ${n.result}</p>` : ''}${n.when ? `<p class="bk">${n.when}만 지나갑니다.</p>` : ''}${n.back ? `<p class="bk">${n.back}</p>` : ''}</div><div><h3>받는 것</h3>${list(n.reads)}</div><div><h3>쓰는 도구</h3>${n.tools.length ? list(n.tools) : '<p>없음</p>'}</div><div><h3>남기는 것</h3>${list(n.writes)}</div><div>${sources(n)}</div>`;
+}
+$('#map').onclick = (e) => { const g = e.target.closest('.st'); if (g) pick(g.dataset.k); };
+$('#map').onkeydown = (e) => { const g = e.target.closest('.st'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(g.dataset.k); } };
+$('#play').onclick = (e) => play(e.target, (k) => { pick(k); $('#train').setAttribute('visibility', 'visible'); $('#train').style.transform = `translate(${P[k][0]}px,${P[k][1]}px)`; });
+pick('plan_route');
+</script></body></html>

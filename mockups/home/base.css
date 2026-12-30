@@ -1,0 +1,5 @@
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}h1,p,ul,figure{margin:0;padding:0}button{font:inherit;cursor:pointer}
+body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;color:#131a30;word-break:keep-all;-webkit-font-smoothing:antialiased}
+h1{font-weight:800;letter-spacing:-.045em;line-height:.94}:focus-visible{outline:4px solid #ffb300;outline-offset:4px}
+.go{border:0;border-radius:999px;font-weight:720;font-size:20px;letter-spacing:-.01em;padding:18px 38px;transition:transform .18s}.go:hover{transform:translateY(-2px)}.go:active{transform:none}
+@media(max-width:700px){.go{font-size:18px;padding:16px 32px}}

@@ -351,7 +351,8 @@ def test_dropped_by_source_check_is_said_as_such():
 def test_demo_can_be_edited_too():
     from travel_harness.demo import DemoLLM
     graph = build_graph(DemoLLM())
-    graph.invoke({"request": "x"}, run_config("t"))
+    assert "이대로 일정을 짤까요" in graph.invoke({"request": "x"}, run_config("t"))["question"]
+    decide(graph, "이대로 짜 주세요")
     assert offered(say(graph))["title"] == "하루를 느긋하게"
 
 

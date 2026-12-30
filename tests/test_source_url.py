@@ -13,6 +13,8 @@ TOKEN = "4ca15f3a76a21f554a6e515f5344f50c4f734814d27260977c0eb574b1e0019a"
     ("https://a.kr/index.do;jsessionid=951DE7?menu=1", "https://a.kr/index.do?menu=1", True),
     # 아주 긴 값의 뒤쪽을 모델이 잘못 옮긴 것
     (f"https://a.kr/index.do?menu=1&paging={TOKEN}aa11", f"https://a.kr/index.do?menu=1&paging={TOKEN}bb", True),
+    # 한글을 그대로 적은 주소와 %로 바꿔 적은 주소
+    ("https://a.kr/%EB%A7%A4%EC%9E%A5/x", "https://a.kr/매장/x", True),
     # 다른 페이지
     ("https://a.kr/index.do?menu=1&seq=365", "https://a.kr/index.do?menu=1&seq=366", False),
     ("https://a.kr/index.do?menu=1", "https://a.kr/kr/index.do?menu=1", False),

@@ -1,6 +1,6 @@
 import pytest
 
-from travel_harness import public_api, tools
+from travel_harness import public_api, roads, tools
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +11,16 @@ def no_public_api(monkeypatch):
     monkeypatch.setattr(public_api, "_get", blocked)
     for key in ("TOUR_API_KEY", "KAKAO_REST_API_KEY"):
         monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_roads(monkeypatch):
+    """길찾기 서버도 부르지 않는다. 연결되지 않은 것처럼 두어 직선거리로 어림하게 한다."""
+    def offline(path):
+        raise roads.RoadError("offline")
+    monkeypatch.setattr(roads, "_get", offline)
+    roads._known.clear()
+    roads._asked.clear()
 
 
 @pytest.fixture(autouse=True)

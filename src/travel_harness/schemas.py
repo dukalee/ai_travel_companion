@@ -8,23 +8,42 @@ class ExtractedConstraints(BaseModel):
     destination: str | None = Field(description="시·군 이름만 짧게(예: 이천, 강릉). 말하지 않았으면 null")
     destination_lat: float | None = Field(description="destination 중심의 대략적인 위도. 지도 표시용. 모르면 null")
     destination_lon: float | None = Field(description="destination 중심의 대략적인 경도. 모르면 null")
+    origin: str | None = Field(description="여행을 떠나는 곳(예: 서울역, 부산). '부산에서 강릉 여행'이면 부산. 말하지 않았으면 null")
+    origin_lat: float | None = Field(description="origin의 대략적인 위도. origin이 없거나 어디인지 모르면 null")
+    origin_lon: float | None = Field(description="origin의 대략적인 경도. origin이 없거나 모르면 null")
     start_date: str | None = Field(description="YYYY-MM-DD. 말하지 않았으면 null")
     days: int | None = Field(description="여행 일수. 1박 2일이면 2")
     budget_krw: int | None = Field(description="전체 예산(원)")
-    party_size: int | None
+    party_size: int | None = Field(description="함께 가는 사람 수(본인 포함). 혼자면 1. 말하지 않았으면 추측하지 말고 null")
+    companions: list[str] = Field(description="일행의 특징(예: 6살 아이, 부모님, 반려견, 휠체어). 없거나 말하지 않았으면 빈 목록")
+    transport: Literal["car", "transit"] | None = Field(description="여행지에서 이동 수단. 자가용·렌터카·택시는 car, 버스·기차·도보는 transit. 상관없다고 하면 transit. 말하지 않았으면 null")
     start_time: str | None = Field(description="하루 시작 시각 HH:MM")
     end_time: str | None = Field(description="하루 종료 시각 HH:MM")
+    purpose: str | None = Field(description="여행의 목적을 짧게(예: 온천에서 쉬기, 유명 관광지 둘러보기). 말하지 않았으면 null")
+    pace: Literal["relaxed", "normal", "packed"] | None = Field(description="여유롭게·쉬는 여행이면 relaxed, 많이 둘러보기·알차게면 packed. 상관없다고 하면 normal. 말하지 않았으면 null")
+    avoid: list[str] = Field(description="피하고 싶은 것과 못 먹는 음식(예: 해산물 알레르기, 등산). 없으면 빈 목록")
     preferences: list[str] = Field(
         description="선호를 영어 태그로: museum, history, art, view, walk, nature, market, food, "
                     "korean, western, cafe, craft, boat, budget, station")
     want_to_do: list[str] | None = Field(
         description="여행에서 하고 싶은 것을 짧은 한국어 낱말로(예: 서핑, 야경, 온천). '타기', '보기' 같은 말은 뺀다. "
-                    "이름을 말한 장소는 must_visit에만 넣고 여기에 되풀이하지 않는다. "
+                    "이름을 말한 장소는 must_visit에만, 숙소에 관한 말은 want_to_stay에만, '유명 관광지'나 '휴식'처럼 특정하지 않은 말은 purpose에만 넣고 여기에 되풀이하지 않는다. "
                     "없다, 아무거나, 추천해 달라고 답했으면 빈 목록. 하고 싶은 것을 아직 말하지도 답하지도 않았으면 null")
     want_to_eat: list[str] | None = Field(
-        description="먹고 싶은 음식을 짧은 한국어 낱말로(예: 돼지국밥, 해산물). 없다, 아무거나, 추천해 달라고 답했으면 "
+        description="먹고 싶은 음식이나 종류를 짧은 한국어 낱말로(예: 돼지국밥, 해산물, 한식, 양식). 없다, 아무거나, 추천해 달라고 답했으면 "
                     "빈 목록. 먹고 싶은 것을 아직 말하지도 답하지도 않았으면 null")
+    meal_requests: list[str] = Field(description="특정한 끼니를 어디서 먹을지에 대한 말을 그대로(예: 첫날 점심은 온천 안에서, 저녁은 호텔 가는 길에). 없으면 빈 목록")
+    want_to_stay: list[str] | None = Field(
+        description="숙소에 바라는 것을 짧은 낱말로(예: 수영장, 오션뷰, 조식). 종류, 성급, 지역은 아래 칸에만 적는다. "
+                    "상관없다고 했거나 바라는 것이 더 없으면 빈 목록. 숙소 이야기를 아직 하지 않았으면 null")
+    stay_kind: Literal["hotel", "resort", "pension", "guesthouse", "hanok", "camping"] | None = Field(description="원하는 숙소 종류. '좋은 호텔'이면 hotel. 말하지 않았으면 null")
+    stay_min_stars: int | None = Field(description="원하는 최소 성급 1~5. '좋은 호텔', '고급'처럼 숫자를 말하지 않았으면 4. 등급 이야기가 없으면 null")
+    stay_area: str | None = Field(description="숙소가 있었으면 하는 동네나 장소. 말하지 않았으면 null")
+    stay_area_lat: float | None = Field(description="stay_area의 대략적인 위도. 모르면 null")
+    stay_area_lon: float | None = Field(description="stay_area의 대략적인 경도. 모르면 null")
     must_visit: list[str] = Field(description="사용자가 꼭 가겠다고 이름을 말한 장소. 해운대, 강남처럼 동네나 지역 이름만 말한 것은 넣지 않는다. 없으면 빈 목록")
+    confirmed: bool = Field(description="안내원이 조건을 정리해 보여 준 뒤 사용자가 이대로 짜 달라고 동의했거나, 처음부터 묻지 말고 바로 짜 달라고 했으면 true. "
+                                        "조건을 바꾸거나 더하는 말을 했으면 false")
 
 
 class FollowUp(BaseModel):
@@ -40,6 +59,11 @@ class ResearchedPlace(BaseModel):
     price_krw: int | None = Field(description="1인 요금(원). 무료면 0. 식당은 대표 식사, 숙소는 평일 1박 1실. 모르면 null")
     weekend_price_krw: int | None = Field(description="숙소의 금·토 1박 요금. 숙소가 아니거나 모르면 null")
     capacity: int | None = Field(description="숙소 1실 정원. 숙소가 아니면 null")
+    stay_kind: Literal["hotel", "resort", "pension", "guesthouse", "hanok", "camping"] | None = Field(description="숙소 종류. 카라반·글램핑은 camping. 숙소가 아니면 null")
+    stars: int | None = Field(description="페이지에서 확인한 숙소 성급 1~5. 숙소가 아니거나 확인하지 못했으면 null")
+    rating: float | None = Field(description="페이지에 적힌 이용자 평점을 5점 만점으로 바꾼 값. 보지 못했으면 추측하지 말고 null")
+    rating_count: int | None = Field(description="그 평점의 리뷰 수. 모르면 null")
+    rating_url: str | None = Field(description="평점을 본 페이지의 URL. 검색에서 실제로 본 것만. 없으면 null")
     duration_min: int = Field(description="보통 머무는 시간(분). 숙소는 0")
     open: str | None = Field(description="여는 시각 HH:MM. 상시 개방이면 00:00. 숙소는 체크인 시각")
     close: str | None = Field(description="닫는 시각 HH:MM. 상시 개방이면 23:59")
@@ -59,10 +83,25 @@ class Research(BaseModel):
 class Pick(BaseModel):
     id: str
     reason: str
+    matches: list[str] = Field(description="wishes 중 이곳에서 분명히 되는 것. 이름, tags, 이미 적힌 matches로 알 수 있을 때만 글자 그대로 옮긴다. 짐작이면 적지 않는다")
 
 
 class Picks(BaseModel):
     picks: list[Pick]
+    rejected: list[str] = Field(description="constraints의 avoid에 걸려 가면 안 되는 곳의 id. avoid가 없거나 걸리는 곳이 없으면 빈 목록")
+
+
+class DayRoute(BaseModel):
+    day: int
+    sights: list[str] = Field(description="그날 갈 관광지와 체험의 id. 가는 순서대로")
+    lunch: str | None = Field(description="점심을 먹을 식당 id. 사용자가 관광지나 체험 장소 안에서 먹겠다고 했을 때만 그곳의 id. 그날 meals에 점심이 없으면 null")
+    dinner: str | None = Field(description="저녁을 먹을 식당 id. 규칙은 lunch와 같다")
+
+
+class Route(BaseModel):
+    hotel: str | None = Field(description="묵을 숙소 id. 당일 여행이면 null")
+    days: list[DayRoute]
+    note: str = Field(description="왜 이렇게 짰는지 사용자에게 하는 설명. 한국어 존댓말 1~2문장. 시각, 비용, 이동 시간 숫자는 쓰지 않는다")
 
 
 class Change(BaseModel):
@@ -89,6 +128,7 @@ class NewConditions(BaseModel):
     party_size: int | None
     start_time: str | None = Field(description="하루 시작 시각 HH:MM")
     end_time: str | None = Field(description="하루 종료 시각 HH:MM")
+    transport: Literal["car", "transit"] | None = Field(description="바뀐 이동 수단")
 
 
 class PlanEdit(BaseModel):
@@ -113,3 +153,23 @@ class Writeup(BaseModel):
 class EditNote(BaseModel):
     message: str = Field(description="무엇이 어떻게 달라지는지 한국어 존댓말 1~2문장")
     notes: list[Note] = Field(description="added의 장소마다 추천 이유 한 문장")
+
+
+class DetailItem(BaseModel):
+    name: str = Field(description="메뉴, 체험, 볼거리, 객실이나 시설의 이름")
+    price_krw: int | None = Field(description="페이지에서 확인한 가격(원). 무료면 0, 모르면 null")
+
+
+class DetailPage(BaseModel):
+    title: str = Field(description="사이트나 페이지 이름을 짧게")
+    url: str = Field(description="검색에서 실제로 본 페이지의 URL")
+    about: list[Literal["address", "summary", "items", "price", "reviews"]] = Field(description="이 페이지에서 확인한 항목")
+
+
+class PlaceDetail(BaseModel):
+    address: str | None = Field(description="도로명 주소. 확인하지 못했으면 null")
+    summary: str | None = Field(description="어떤 곳인지 2~3문장")
+    items: list[DetailItem]
+    price_note: str | None = Field(description="요금 안내를 60자 안의 한 문장으로(예: 어른 1만원, 어린이 7천원, 주차 무료). 모르면 null")
+    review_summary: str | None = Field(description="이용자 후기 요약 2~3문장. 후기를 찾지 못했으면 null")
+    pages: list[DetailPage]

@@ -4,6 +4,10 @@
 카라반은 금·토 요금과 정원 4인을 반영했다(스파 이용권 2매 포함분은 총비용에서 빼지 않음). 다른 숙소는 주말 요금이 따로 없다.
 설날·1월 1일 등 공휴일 휴무는 데이터에 반영하지 않았다. 테르메덴은 요일별 마감이 달라 짧은 쪽(19:00)을 넣었다.
 
+숙소 성급(2026-12-30 확인): 두 호텔 모두 예약 사이트마다 3성급과 4성급으로 다르게 적혀 있어 낮은 쪽인 3성급을 넣었다. 공식 등급은 확인하지 못했다.
+호텔 인트라다 이천: https://www.hotelscombined.co.kr/Hotel/Hotel_Intrada_Icheon.htm (3), https://kr.trip.com/hotels/icheon-hotels-list-90730/ (4).
+에덴파라다이스호텔: https://www.hotelscombined.co.kr/Hotel/Eden_Paradise_Hotel.htm (3), https://www.waug.com/ko/accommodations (3과 4가 섞임).
+
 | ID | 장소 | 근거 수준 | 출처 |
 |---|---|---|---|
 | ic01 | 테르메덴 | 공식(요금·시간, 2027-03-01까지) | https://termeden.com/poolspa_infomation_use.html |

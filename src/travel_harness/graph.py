@@ -28,6 +28,8 @@ def route_after_edit(state: TravelState):
 def route_after_constraints(state: TravelState):
     if state["missing"]:
         return "infeasible" if state.get("clarify_count", 0) >= MAX_CLARIFY else "ask_user"
+    if not state["confirmed"] and state.get("clarify_count", 0) < MAX_CLARIFY:
+        return "summarize"
     return "check_data"
 
 
@@ -65,7 +67,9 @@ def route_after_sources(state: TravelState):
 def route_after_validate(state: TravelState):
     if not state["violations"]:
         return "write_itinerary"
-    return "optimize_route" if state["retry_count"] <= MAX_REPLAN else "infeasible"
+    if state.get("route"):
+        return "plan_route"
+    return "optimize_route" if state.get("retry_count", 0) <= MAX_REPLAN else "infeasible"
 
 
 def run_config(thread_id: str) -> dict:
@@ -95,14 +99,15 @@ def build_graph(llm, log: list | None = None):
     retry = RetryPolicy(max_attempts=3)
     for name, fn in nodes.make_llm_nodes(llm).items():
         g.add_node(name, _logged(name, fn, log), retry_policy=retry)
-    for name in ["clarify", "check_data", "free_api", "verify_sources", "join", "optimize_route", "validate", "infeasible",
+    for name in ["summarize", "clarify", "check_data", "free_api", "verify_sources", "join", "optimize_route", "validate", "infeasible",
                  "revise", "confirm", "apply_edit"]:
         g.add_node(name, _logged(name, getattr(nodes, name), log))
 
     g.add_conditional_edges(START, route_start, ["constraints", "edit_request", "apply_edit"])
     g.add_conditional_edges("constraints", route_after_constraints,
-                            ["ask_user", "infeasible", "check_data"])
+                            ["ask_user", "infeasible", "summarize", "check_data"])
     g.add_edge("ask_user", "clarify")
+    g.add_edge("summarize", "clarify")
     g.add_conditional_edges("check_data", route_after_check, ["free_api", "research_agent", "domain_agent"])
     g.add_conditional_edges("free_api", route_after_free_api, ["research_agent", "domain_agent", "revise"])
     g.add_edge("research_agent", "verify_sources")
@@ -110,10 +115,11 @@ def build_graph(llm, log: list | None = None):
                             ["check_data", "domain_agent", "infeasible", "revise"])
     g.add_edge("clarify", "constraints")
     g.add_edge("domain_agent", "join")
-    g.add_edge("join", "optimize_route")
+    g.add_edge("join", "plan_route")
+    g.add_edge("plan_route", "optimize_route")
     g.add_edge("optimize_route", "validate")
     g.add_conditional_edges("validate", route_after_validate,
-                            ["write_itinerary", "optimize_route", "infeasible"])
+                            ["write_itinerary", "plan_route", "optimize_route", "infeasible"])
     g.add_edge("write_itinerary", END)
     g.add_edge("infeasible", END)
     # 완성된 일정을 대화로 고치는 길

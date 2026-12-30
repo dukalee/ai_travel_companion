@@ -118,7 +118,7 @@ def test_run_records_what_each_node_received_and_returned(base):
     assert research["sources"] and research["queries"] and research["tokens"]["total_tokens"] == 10
     assert research["messages"][0]["role"] == "system" and research["output"]["places"]
     assert {e["tool"] for e in events if e["type"] == "tool"} >= {
-        "search_places", "verify_research", "schedule", "validate_plan"}
+        "search_places", "verify_research", "brief", "lay_out", "validate_plan"}
 
 
 def test_events_can_be_read_from_an_offset(base):

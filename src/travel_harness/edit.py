@@ -23,7 +23,7 @@ def all_places(pool: list[dict], constraints: dict) -> list[dict]:
     """추천받은 후보를 앞에, 그 뒤에 새로 조사한 곳을 둔다."""
     known = {p["id"] for p in pool}
     return pool + [p for d in tools.DOMAINS for p in tools.search_places(constraints["destination"], d)
-                   if p["id"] not in known]
+                   if p["id"] not in known and p["id"] not in constraints.get("rejected", [])]
 
 
 def read_stops(items: list[dict], days: int) -> dict:
@@ -100,7 +100,7 @@ def research_jobs(edit: dict, places: list[dict], items: list[dict]) -> list[dic
         short = tools.shortage(c)
         jobs = {j["domain"]: j for j in tools.research_plan(c, True) if j["domain"] in short}
     hotel = {"kind": "replace", "domain": "hotel", "goal": "cheap", "want": None, "want_is_name": False, "options": []}
-    over = "budget_krw" in changed and tools.sum_cost(items) > c["budget_krw"] and any(i["domain"] == "hotels" for i in items)
+    over = "budget_krw" in changed and tools.trip_cost(items, c) > c["budget_krw"] and any(i["domain"] == "hotels" for i in items)
     for change in [*edit["changes"], *([hotel] if over else [])]:
         if change.get("place_id") in used:
             change = {**change, "domain": change["domain"] or kind_of(used[change["place_id"]]["domain"])}
@@ -154,7 +154,7 @@ class Draft:
             wanted = {i for d in stops["days"] for i in (*d["sights"], *d["meals"].values()) if i}
             fresh = got - self.ids()
             score = (len(tools.validate_plan(items, self.c)), len(wanted - got), len(self.unmet(items)),
-                     len(fresh & self.passed), worth(goal, items, self.c["budget_krw"])
+                     len(fresh & self.passed), worth(goal, items, self.c["budget_krw"] - tools.transfer_cost(self.c))
                      + (0 if goal else tools.PICK_WORTH_MIN * sum(not self.by_id[i].get("reason") for i in fresh)))
             if best is None or score < best[0]:
                 best = score, items
@@ -359,7 +359,7 @@ def revise(items: list[dict], places: list[dict], constraints: dict, edit: dict,
     draft = Draft(items, places, edit["constraints"], passed)
     fill = {**dict.fromkeys(("place_id", "part", "goal", "want")), "kind": "add", "domain": "sight", "want_is_name": False, "options": []}
     for day in range(constraints["days"] + 1, draft.c["days"] + 1):  # 늘어난 날을 채운다
-        for _ in range(tools.SIGHTS_PER_DAY):
+        for _ in range(tools.sights_per_day(draft.c)):
             draft.add({**fill, "day": day})
     if "start_date" in changed:  # 새 날짜에 문을 닫아 빠진 곳의 자리를 채운다
         for i in [i for i in items if i["domain"] in tools.SIGHTS and i["day"] <= draft.c["days"] and i["place_id"] not in draft.ids()]:
@@ -367,7 +367,7 @@ def revise(items: list[dict], places: list[dict], constraints: dict, edit: dict,
     for change in edit["changes"]:
         draft.apply(change)
     if "budget_krw" in changed or "party_size" in changed:
-        while tools.sum_cost(draft.items) > draft.c["budget_krw"]:
+        while tools.trip_cost(draft.items, draft.c) > draft.c["budget_krw"]:
             size = max(range(draft.c["days"]), key=lambda n: len(draft.stops["days"][n]["sights"]))
             if draft.improve({"goal": "cheap", "day": None}, 1, "fit") and (
                     len(draft.stops["days"][size]["sights"]) < 2 or draft.relax({"day": size + 1})):

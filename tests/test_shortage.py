@@ -41,8 +41,8 @@ def test_research_stops_after_two_rounds():
 
 def test_city_saved_with_too_few_restaurants_is_not_treated_as_done():
     kept = tools.verify_research("부산", {d: {"sources": [SOURCE], "places": good_research({"domain": d, "count": n})}
-                                         for d, n in [("attractions", 6), ("restaurants", 3), ("hotels", 2), ("activities", 2)]})["kept"]
-    tools.save_research("부산", kept, {"attractions": 8, "restaurants": 8, "hotels": 2, "activities": 2})
+                                         for d, n in [("attractions", 6), ("restaurants", 3), ("hotels", 3), ("activities", 2)]})["kept"]
+    tools.save_research("부산", kept, {"attractions": 8, "restaurants": 8, "hotels": 3, "activities": 2})
     web = Web(per_round=3)
     _, result = run(FakeLLM(TRIP, research=web))
     assert [j["domain"] for j in web.jobs] == ["restaurants"] and result["violations"] == []

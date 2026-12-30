@@ -11,7 +11,7 @@ header a{color:#1d5fa8}select{padding:6px;max-width:420px}
 main{display:grid;grid-template-columns:minmax(0,1fr) 440px;align-items:start}
 @media(max-width:1100px){main{grid-template-columns:1fr}}
 #scroll{overflow:auto;padding:12px}
-#graph{position:relative;width:1570px;height:2228px;margin:44px auto 0}
+#graph{position:relative;width:1570px;height:2418px;margin:44px auto 0}
 #graph svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .node{position:absolute;border:2px solid #aab6c3;border-top-width:7px;border-radius:9px;background:#fff;padding:5px 8px;
  text-align:left;font:12px/1.35 sans-serif;color:inherit;cursor:pointer;overflow:hidden;
@@ -85,17 +85,19 @@ const POS = {
   research_agent: [196, 790, 128, 178],
   verify_sources: [370, 1048, 340, 158],
   domain_agent: [196, 1296, 162, 150],
+  summarize: [900, 356, 220, 142],
   join: [370, 1524, 340, 106],
-  optimize_route: [370, 1678, 340, 122],
-  validate: [370, 1866, 340, 138],
-  write_itinerary: [370, 2066, 340, 122],
-  infeasible: [900, 1866, 220, 154],
-  end: [900, 2082, 220, 100],
+  plan_route: [370, 1678, 340, 150],
+  optimize_route: [370, 1868, 340, 122],
+  validate: [370, 2056, 340, 152],
+  write_itinerary: [370, 2256, 340, 122],
+  infeasible: [900, 2056, 220, 154],
+  end: [900, 2272, 220, 100],
   edit_request: [1200, 70, 250, 300],
   revise: [1200, 1250, 250, 206],
   propose: [1200, 1530, 250, 164],
-  confirm: [1200, 1758, 250, 126],
-  apply_edit: [1200, 1948, 250, 224],
+  confirm: [1200, 1948, 250, 126],
+  apply_edit: [1200, 2138, 250, 224],
 };
 const LANES = {
   research_agent: ['must_visit', 'attractions', 'restaurants', 'hotels', 'activities'],
@@ -103,12 +105,13 @@ const LANES = {
 };
 const KO = {must_visit: '지정 장소', attractions: '관광지', restaurants: '식당', hotels: '숙소', activities: '액티비티'};
 const STORES = [
-  [8, 136, 168, 154, '기본값', 'user_preferences.json. 말하지 않은 인원과 시작·종료 시각을 채운다'],
+  [8, 136, 168, 154, '기본값', 'user_preferences.json. 말하지 않은 시작·종료 시각을 채운다'],
   [8, 366, 168, 126, '장소 데이터', 'places.csv, hotels.csv, researched/*.json'],
   [8, 572, 168, 142, '무료 API', '한국관광공사(장소, 운영시간, 요금), 행정안전부(식당 폐업 여부). 카카오 로컬은 후보 병합에서 위치 확인에 쓴다'],
   [8, 790, 168, 178, '웹 (OpenAI web_search)', '검색어를 보내고, 페이지 내용과 URL을 받는다'],
   [8, 1048, 168, 398, '조사 결과 저장소', 'researched/<도시>.json. 실행 중에 쓰는 파일은 이것뿐이다. 출처 검증을 통과한 장소만 저장하고, 영역별 추천이 CSV와 함께 읽는다'],
-  [8, 1678, 168, 326, '영업시간 데이터', 'hours.json과 조사 결과의 영업시간, 브레이크타임, 휴무 요일'],
+  [8, 1500, 168, 154, '길찾기 (OSRM)', '좌표를 보내고 도로 거리와 시간을 받는다. 조건 추출과 시간표 고치기도 쓴다. 메모리에만 둔다'],
+  [8, 1678, 168, 516, '영업시간 데이터', 'hours.json과 조사 결과의 영업시간, 브레이크타임, 휴무 요일. 플래너, 시간표 계산, 검사가 함께 읽는다'],
 ];
 // 경로와 이름표 위치. 레인이 있는 노드는 아래에서 따로 그린다
 const ROUTES = {
@@ -116,17 +119,21 @@ const ROUTES = {
   'constraints>ask_user': ['M710 170H800V60H900', 805, 112],
   'ask_user>clarify': ['M1010 143V184', 1010, 163],
   'clarify>constraints': ['M900 240H710', 805, 246],
-  'constraints>infeasible': ['M690 290V320H892V1830H1010V1866', 892, 352],
+  'constraints>infeasible': ['M690 290V320H892V2020H1010V2056', 892, 1010],
   'constraints>check_data': ['M540 290V366', 540, 332],
   'check_data>domain_agent': ['M710 430H878V1260H540', 878, 738],
-  'verify_sources>infeasible': ['M710 1126H1060V1866', 1010, 1126],
-  'join>optimize_route': ['M540 1630V1678', 540, 1654],
-  'optimize_route>validate': ['M540 1800V1866', 540, 1833],
-  'validate>optimize_route': ['M370 1938H300V1738H370', 280, 1833],
-  'validate>infeasible': ['M710 1938H900', 805, 1938],
-  'validate>write_itinerary': ['M540 2004V2066', 540, 2035],
-  'write_itinerary>end': ['M710 2130H900', 805, 2130],
-  'infeasible>end': ['M1010 2020V2082', 1010, 2051],
+  'verify_sources>infeasible': ['M710 1126H1060V2056', 1010, 1126],
+  'join>plan_route': ['M540 1630V1678', 540, 1654],
+  'plan_route>optimize_route': ['M540 1828V1868', 540, 1848],
+  'validate>plan_route': ['M370 2160H236V1753H370', 236, 1850],
+  'constraints>summarize': ['M710 275H800V427H900', 800, 398],
+  'summarize>clarify': ['M1010 356V314', 1010, 335],
+  'optimize_route>validate': ['M540 1990V2056', 540, 2023],
+  'validate>optimize_route': ['M370 2128H318V1928H370', 316, 2023],
+  'validate>infeasible': ['M710 2128H900', 805, 2128],
+  'validate>write_itinerary': ['M540 2208V2256', 540, 2225],
+  'write_itinerary>end': ['M710 2320H900', 805, 2320],
+  'infeasible>end': ['M1010 2210V2272', 1010, 2241],
   'check_data>free_api': ['M540 492V572', 540, 530],
   'check_data>research_agent': ['M710 470H742V754H540', 794, 566],
   'free_api>research_agent': ['M540 714V754', 540, 736],
@@ -137,18 +144,18 @@ const ROUTES = {
   'domain_agent>join': ['M540 1484V1524', 540, 1498],
   // 완성된 일정을 고치는 길
   'start>edit_request': ['M660 24H760V-22H1325V70', 1000, -22],
-  'start>apply_edit': ['M660 50H780V-40H1550V2060H1450', 1530, 640],
+  'start>apply_edit': ['M660 50H780V-40H1550V2250H1450', 1530, 640],
   'edit_request>free_api': ['M1200 330H1140V612H710', 1010, 612],
   'edit_request>revise': ['M1325 370V1250', 1325, 800],
-  'edit_request>apply_edit': ['M1450 220H1500V2010H1450', 1460, 460],
-  'edit_request>end': ['M1450 130H1525V2208H1010V2182', 1480, 980],
+  'edit_request>apply_edit': ['M1450 220H1500V2200H1450', 1460, 460],
+  'edit_request>end': ['M1450 130H1525V2398H1010V2372', 1480, 980],
   'free_api>revise': ['M710 660H1160V1300H1200', 1010, 660],
   'verify_sources>revise': ['M710 1172H1176V1350H1200', 1010, 1176],
   'revise>propose': ['M1325 1456V1530', 1325, 1492],
-  'revise>end': ['M1450 1400H1525V2208H1010V2182', 1490, 1400],
-  'propose>confirm': ['M1325 1694V1758', 1325, 1726],
-  'confirm>apply_edit': ['M1325 1884V1948', 1325, 1916],
-  'apply_edit>end': ['M1200 2130H1120', 1160, 2130],
+  'revise>end': ['M1450 1400H1525V2398H1010V2372', 1490, 1400],
+  'propose>confirm': ['M1325 1694V1948', 1325, 1916],
+  'confirm>apply_edit': ['M1325 2074V2138', 1325, 2106],
+  'apply_edit>end': ['M1200 2320H1120', 1160, 2320],
 };
 const laneBox = (name, i) => {
   const [x, y, w, h] = POS[name], gap = 8;
@@ -186,8 +193,8 @@ function draw() {
     });
     labels[key] = el(graph, 'div', {class: 'label' + (x === 805 ? ' side' : ''), style: 'left:' + x + 'px;top:' + y + 'px'});
   });
-  ['M176 213H370', 'M176 430H370', 'M370 643H176', 'M196 878H176', 'M370 1126H176', 'M176 1368H196', 'M176 1702H370', 'M176 1978H370'].forEach((d) =>
-    el(svg, 'path', {d, fill: 'none', stroke: '#7b8a9c', 'stroke-dasharray': '5 4', 'marker-end': 'url(#a)', ...(/^M(196 878|370 643)/.test(d) ? {'marker-start': 'url(#a)'} : {})}));
+  ['M176 213H370', 'M176 430H370', 'M370 643H176', 'M196 878H176', 'M370 1126H176', 'M176 1368H196', 'M176 1577H370', 'M176 1702H370', 'M176 1892H370', 'M176 2180H370'].forEach((d) =>
+    el(svg, 'path', {d, fill: 'none', stroke: '#7b8a9c', 'stroke-dasharray': '5 4', 'marker-end': 'url(#a)', ...(/^M(196 878|370 643|176 1577)/.test(d) ? {'marker-start': 'url(#a)'} : {})}));
   STORES.forEach(([x, y, w, h, name, text]) => {
     const box = el(graph, 'div', {class: 'store', style: 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px'});
     el(box, 'b', {}, name); el(box, 'div', {class: 'muted'}, text);
@@ -221,9 +228,13 @@ const lanes = (v, f) => Object.entries(v).map(([k, r], _, all) => (all.length > 
 // 값 하나를 그래프에 적을 짧은 말로 바꾼다
 function brief(field, v) {
   if (v === undefined || v === null) return '';
-  if (field === 'constraints') return [v.destination, v.start_date, v.days && v.days + '일', v.budget_krw && won(v.budget_krw), v.party_size + '명', ...(v.want_to_do || []), ...(v.want_to_eat || [])].filter(Boolean).join(' · ');
+  if (field === 'constraints') return [v.destination, v.start_date, v.days && v.days + '일', v.budget_krw && won(v.budget_krw), v.party_size && v.party_size + '명', ...(v.want_to_do || []), ...(v.want_to_eat || [])].filter(Boolean).join(' · ');
   if (field === 'cost_sum') return won(v);
-  if (field === 'missing') return v.length ? v.map((m) => ({destination: '목적지', start_date: '시작일', days: '일수', budget_krw: '예산', want_to_do: '하고 싶은 것', want_to_eat: '먹고 싶은 것'})[m]).join(', ') : '없음';
+  if (field === 'origin') return v.name || '내 위치';
+  if (field === 'route') return v.stops.days.map((d, i) => i + 1 + '일차 ' + d.sights.length + '곳').join(', ');
+  if (field === 'confirmed') return v ? '확인함' : '확인 전';
+  if (field === 'draft') return '아쉬운 점 ' + v.gaps + '건';
+  if (field === 'missing') return v.length ? v.map((m) => ({destination: '목적지', start_date: '시작일', days: '일수', origin: '출발지', party_size: '인원', transport: '이동 수단', budget_krw: '예산', want_to_do: '목적', want_to_eat: '식사', want_to_stay: '숙소'})[m]).join(', ') : '없음';
   if (field === 'violations') return v.length ? v.length + '건 (' + v[0].detail + (v.length > 1 ? ' 외' : '') + ')' : '0건';
   if (field === 'research_jobs') return v.length ? v.map((j) => KO[j.domain] + ' ' + j.count + '곳' + (j.wishes ? '(' + j.wishes.join(', ') + ')' : '')).join(', ') : '필요 없음';
   if (field === 'api_report') return v.note || '채택 ' + v.kept.length + ' · 버림 ' + v.dropped.length;

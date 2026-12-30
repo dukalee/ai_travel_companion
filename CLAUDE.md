@@ -19,15 +19,16 @@ python -m venv .venv
 .venv\Scripts\python -m travel_harness.cli "가온시 1박 2일, 20만원, 1월 9일 출발"
 .venv\Scripts\python -m travel_harness.web --port 8010          # 웹 서버 (127.0.0.1 전용)
 .venv\Scripts\python -m travel_harness.web --demo --port 8010   # API 키 없이 고정 결과
+.venv\Scripts\python -m travel_harness.bench                   # 벤치마크. 실제 모델 비용이 들고 몇 분 걸린다. 결과는 docs/benchmark.md
 ```
 
 린터는 아직 두지 않았다. 테스트는 OpenAI 호출만 `tests/fakes.py`로 대신한다.
 
 ## 코드 구조
 
-`src/travel_harness/`: `graph.py`(분기·그래프 조립·노드 기록), `nodes.py`(노드), `agents/`(영역별 조사·추천 지시문. 식당은 `restaurants.py`), `tools.py`(계산·검사·재계획 제외), `edit.py`(완성된 일정 고치기), `public_api.py`(무료 API), `schemas.py`(LLM 출력), `trace.py`(LLM·도구 호출 기록), `spec.py`(화면용 그래프 설명), `cli.py`, `web.py`. 화면은 앱 `page.html`(`/`)과 `workflow.html`(`/workflow`) 두 개다. 앱은 `mockups/d-mix.html` 시안을 적용한 것으로(대화, 시간표, 예산, 지도), 완성된 일정은 대화로 고친다. 같은 thread에 `{"message", "decision"}`을 넣으면 `START`가 `edit_request`(LLM이 무엇을 바꿀지 읽음) → `revise`(`edit.py`가 시간표를 다시 계산) → `propose`(LLM 설명) → `confirm`(interrupt) → `apply_edit`로 보낸다. 승인하기 전에는 `itinerary`를 바꾸지 않고, 저장된 곳에 없는 것을 원하면 `free_api`·`research_agent`·`verify_sources`를 그대로 다시 쓴다(이때 조건은 `nodes.goal`로 읽는다). 웹은 `/api/edit`와 `/api/decide`(apply, reject, undo)다. workflow 화면은 앱 안에서 `/workflow?embed=1` 서랍으로도 열린다. 지도는 MapLibre(CDN, 버전·해시 고정)와 OpenFreeMap 타일을 쓴다(키 불필요). 웹은 `graph.stream`의 tasks(노드 시작·종료)와 custom(trace) 이벤트를 메모리에 최근 20건 남기고, workflow 화면이 `/api/runs`로 읽는다. **workflow를 고치면 관련된 것을 모두 같은 작업에서 고친다**: `spec.py`(설명, 담당 에이전트, 읽고 쓰는 파일), `workflow.html`의 `POS`·`ROUTES`·`STORES`, `PRD.md`, `HARNESS_ARCHITECTURE.md`/`.png`(테스트가 노드, 간선, 파일을 검사), `docs/workflow_history.html`(`VERSIONS`에 새 버전을 더하고 첫 줄 주석의 명령으로 PDF를 다시 뽑는다). `original.md`/`.pdf`는 비교 기준이라 고치지 않는다.
+`src/travel_harness/`: `graph.py`(분기·그래프 조립·노드 기록), `nodes.py`(노드), `agents/`(영역별 조사·추천 지시문. 식당은 `restaurants.py`), `tools.py`(계산·검사·재계획 제외), `edit.py`(완성된 일정 고치기), `planner.py`(플래너 에이전트에게 줄 자료, 답 정리, 아쉬운 점 찾기), `bench.py`(벤치마크), `public_api.py`(무료 API), `roads.py`(도로 길찾기), `place_info.py`(장소 정보 팝업), `schemas.py`(LLM 출력), `trace.py`(LLM·도구 호출 기록), `spec.py`(화면용 그래프 설명), `cli.py`, `web.py`. 화면은 앱 `page.html`(`/`)과 `workflow.html`(`/workflow`) 두 개다. 앱은 `mockups/d-mix.html` 시안을 적용한 것으로(대화, 시간표, 예산, 지도), 완성된 일정은 대화로 고친다. 첫 화면(`home`)은 도로 표지판 모양의 타이틀과 시작하기 버튼이고, 누르면 바로 대화로 넘어가 정해진 첫 질문(`nodes.OPENING`)을 한다(`trip`). 출발지도 대화에서 묻고, 사용자가 쓴 글에서 LLM이 이름과 대략적인 위치를 읽는다. '내 위치' 버튼으로 받은 좌표는 State의 `origin`에만 두고 LLM에 보내지 않는다. `tools.transfer`가 이동 수단에 맞춰 어림한 편도 시간과 비용만 `constraints.transfer`에 넣는다(대중교통이면 1인, 차면 한 대 값). 대화 아래 '읽은 정보' 박스는 `nodes.facts`가 만든 줄을 `constraints` 노드가 끝날 때마다 받아 보여 준다(마지막 정리도 같은 함수를 쓴다). 조건이 다 모이면 `summarize`가 정리해 보여 주고, 사용자가 확인해야(`confirmed`) 일정을 짠다. 추천 에이전트가 고른 top X개(`top`)를 `plan_route`(플래너 에이전트)가 하루하루의 구조(`route`)로 엮고, 시각과 비용은 `optimize_route`가 계산한다. 검사에 걸리면 플래너가 `MAX_PLAN`회까지 다시 짜고, 그래도 안 되면 `route`를 비워 코드(`tools.schedule`)가 순서까지 짠다. 총비용은 `sum_cost`가 아니라 `trip_cost`를 쓴다. 같은 thread에 `{"message", "decision"}`을 넣으면 `START`가 `edit_request`(LLM이 무엇을 바꿀지 읽음) → `revise`(`edit.py`가 시간표를 다시 계산) → `propose`(LLM 설명) → `confirm`(interrupt) → `apply_edit`로 보낸다. 승인하기 전에는 `itinerary`를 바꾸지 않고, 저장된 곳에 없는 것을 원하면 `free_api`·`research_agent`·`verify_sources`를 그대로 다시 쓴다(이때 조건은 `nodes.goal`로 읽는다). 웹은 `/api/edit`와 `/api/decide`(apply, reject, undo)다. workflow 화면은 앱 안에서 `/workflow?embed=1` 서랍으로도 열린다. 이동 시간은 `roads.learn`이 받아 둔 OSRM 도로 거리로 계산하고(실패하면 직선거리), 지도의 경로 모양은 `/api/roads`가 준다. OSRM(FOSSGIS)은 1초에 1번, 1분에 평균 10번 이하로만 쓰고 출처를 표시한다. 웹에 공개하려면 OSRM을 직접 띄우고 `config.ROAD_SERVER`를 바꾼다. 장소를 누르면 `/api/place`가 여행 그래프와 따로 도는 `place_info` 그래프를 불러 `data/researched/places/`에 30일 저장한다(사진은 주소만). 지도는 MapLibre(CDN, 버전·해시 고정)와 OpenFreeMap 타일을 쓴다(키 불필요). 웹은 `graph.stream`의 tasks(노드 시작·종료)와 custom(trace) 이벤트를 메모리에 최근 20건 남기고, workflow 화면이 `/api/runs`로 읽는다. **workflow를 고치면 관련된 것을 모두 같은 작업에서 고친다**: `spec.py`(설명, 담당 에이전트, 읽고 쓰는 파일), `workflow.html`의 `POS`·`ROUTES`·`STORES`, `PRD.md`, `HARNESS_ARCHITECTURE.md`/`.png`(그림 원본은 `docs/harness_architecture.html`. 테스트가 노드, 간선, 파일을 검사), `docs/workflow_history.html`(`VERSIONS`에 새 버전을 더하고 첫 줄 주석의 명령으로 PDF를 다시 뽑는다). `original.md`/`.pdf`는 비교 기준이라 고치지 않는다.
 
-필수 조건은 `nodes.REQUIRED`이고 `want_to_do`·`want_to_eat`은 `None`(안 물음)과 `[]`(없음, 추천에 맡김)이 다르다. 모든 LLM 호출은 `trace.ask`를 거친다. 저장된 장소가 부족한 도시는 `free_api`가 무료 API(관광공사, 행정안전부)로 먼저 채우고, 남은 것만 `research_agent`가 OpenAI `web_search`로 조사하고 `tools.verify_research`가 근거 없는 장소를 버린 뒤 `data/researched/`에 저장한다(30일). 실행에 Claude 에이전트는 쓰지 않는다. 데이터는 `data/`에 있다. "가온시"는 테스트용 가상 도시, "이천"은 실제 장소의 2026-12 조사값이다(출처·추정 여부는 `data/SOURCES_icheon.md`). 새 지역은 CSV 두 개와 `hours.json`, 출처 문서를 함께 추가한다. 최저 비용에 의존하는 테스트가 있으므로 가격을 바꾸면 테스트를 함께 확인한다.
+필수 조건은 `nodes.REQUIRED`이고 그 순서로 묻는다. `want_to_do`·`want_to_eat`·`want_to_stay`는 `None`(안 물음)과 `[]`(없음, 추천에 맡김)이 다르다. 음식을 맡기면 평점 높은 식당을 먼저 쓴다. 평점과 성급은 실제로 연 페이지에서 본 것만 저장한다. 모든 LLM 호출은 `trace.ask`를 거친다. 저장된 장소가 부족한 도시는 `free_api`가 무료 API(관광공사, 행정안전부)로 먼저 채우고, 남은 것만 `research_agent`가 OpenAI `web_search`로 조사하고 `tools.verify_research`가 근거 없는 장소를 버린 뒤 `data/researched/`에 저장한다(30일). 실행에 Claude 에이전트는 쓰지 않는다. 데이터는 `data/`에 있다. "가온시"는 테스트용 가상 도시, "이천"은 실제 장소의 2026-12 조사값이다(출처·추정 여부는 `data/SOURCES_icheon.md`). 새 지역은 CSV 두 개와 `hours.json`, 출처 문서를 함께 추가한다. 최저 비용에 의존하는 테스트가 있으므로 가격을 바꾸면 테스트를 함께 확인한다.
 
 ## 기술 스택
 
@@ -56,8 +57,9 @@ PDF가 제안한 LangGraph `StateGraph` 구성이다.
 
 ```
 User → Constraints ⇄ Clarify (필수 조건 누락 시 질문. 구현은 ask_user(LLM 질문) → clarify(답변 대기))
+  → (구현은 조건을 정리해 확인받는 summarize 추가)
   → Dispatcher → Attractions | Restaurants | Hotels | Activities (Send 병렬)
-  → Join/Dedupe → Route Optimizer → Constraints Check
+  → Join/Dedupe → (구현은 플래너 에이전트 plan_route 추가) → Route Optimizer → Constraints Check
   → Itinerary Writer → Final Itinerary
 
 Constraints Check 실패 → Route Optimizer 재계획, 한도 초과 시 Infeasible
@@ -81,6 +83,7 @@ Constraints Check 실패 → Route Optimizer 재계획, 한도 초과 시 Infeas
 - `PRD.md`: 요구사항과 LangGraph 구현 (노드 이름과 분기는 여기를 따른다)
 - `HARNESS_ARCHITECTURE.md` / `.png`: 노드·도구·데이터 구조
 - `PLAN.md`: 구현 순서
+- `docs/benchmark.md`: 벤치마크 결과 (`bench.py`가 쓴다)
 
 ## 미결정
 

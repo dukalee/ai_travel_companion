@@ -1,14 +1,17 @@
 """OpenAI 호출만 대신한다. 그래프, 노드, 도구는 실제 코드를 쓴다."""
 import json
+from itertools import zip_longest
 
 from langchain_core.messages import AIMessage
 
-from travel_harness.schemas import (Change, EditNote, ExtractedConstraints, FollowUp, NewConditions, Note, Pick, Picks,
-                                    PlanEdit, Research, ResearchedPlace, Writeup)
+from travel_harness.schemas import (Change, DayRoute, EditNote, ExtractedConstraints, FollowUp, NewConditions, Note, Pick, Picks,
+                                    PlaceDetail, PlanEdit, Research, ResearchedPlace, Route, Writeup)
 
 FULL = dict(destination="가온시", start_date="2027-01-09", days=2, budget_krw=200000,
             party_size=1, start_time=None, end_time=None, preferences=[], must_visit=[], want_to_do=[], want_to_eat=[],
-            destination_lat=None, destination_lon=None)
+            destination_lat=None, destination_lon=None, origin="어딘가", origin_lat=None, origin_lon=None,
+            companions=[], transport="transit", purpose=None, pace="normal", avoid=[], meal_requests=[], want_to_stay=[], stay_kind=None,
+            stay_min_stars=None, stay_area=None, stay_area_lat=None, stay_area_lon=None, confirmed=True)
 SOURCE = "https://example.org/places"
 
 
@@ -17,7 +20,8 @@ def place(name, domain, n=0, **changes):
             "price_krw": 60000 if domain == "hotels" else 10000, "weekend_price_krw": None,
             "capacity": 2, "duration_min": 60, "open": "09:00", "close": "21:00", "breaks": [],
             "closed_weekdays": [], "tags": ["walk"], "permanently_closed": False, "location_estimated": False,
-            "source_url": SOURCE, "matches": [], **changes}
+            "source_url": SOURCE, "matches": [], "stay_kind": "hotel" if domain == "hotels" else None, "stars": None,
+            "rating": None, "rating_count": None, "rating_url": None, **changes}
 
 
 def change(kind, **values):
@@ -67,16 +71,35 @@ class _Structured:
             self.llm.asked.append(data)
             return FollowUp(message=f'좋아요! {data["ask"]}은 어떻게 할까요?')
         if self.schema is Research:
+            self.llm.jobs.append(data)
             return Research(places=[ResearchedPlace(**p) for p in self.llm.research(data)])
+        if self.schema is Route:
+            self.llm.briefs.append(data)
+            return self.llm.route(data)
+        if self.schema is PlaceDetail:
+            self.llm.looked.append(data)
+            return PlaceDetail(**self.llm.detail)
         if self.schema is Picks:
             ids = [c["id"] for c in data["candidates"]]
-            return Picks(picks=[Pick(id=i, reason=f"추천-{i}") for i in ["zz99", *ids[:2]]])
+            return Picks(picks=[Pick(id=i, reason=f"추천-{i}", matches=self.llm.judged.get(i, [])) for i in ["zz99", *ids[:2]]], rejected=self.llm.rejected)
         notes = [Note(place_id=i["place_id"], reason=f'설명-{i["place_id"]}') for i in data["itinerary"]]
         return Writeup(notes=[*notes, Note(place_id="zz99", reason="지어낸 장소")])
 
 
+def simple_route(data, **changes):
+    """추천 순서대로 하루에 두 곳씩 넣는 플래너."""
+    kinds = [[p["id"] for p in data["places"] if p["domain"] == d] for d in ("attractions", "activities")]
+    sights = [i for pair in zip_longest(*kinds) for i in pair if i]
+    hotel = next((p["id"] for p in data["places"] if p["domain"] == "hotels"), None)
+    return Route(**{"hotel": hotel, "note": "이렇게 짰어요", "days": [
+        DayRoute(day=d["day"], sights=sights[2 * n: 2 * n + 2], lunch=None, dinner=None) for n, d in enumerate(data["days"])], **changes})
+
+
 class FakeLLM:
-    def __init__(self, *extractions, research=lambda job: [], edits=()):
+    def __init__(self, *extractions, research=lambda job: [], edits=(), route=simple_route):
+        self.route, self.briefs, self.jobs, self.rejected = route, [], [], []
+        self.judged = {}
+        self.looked, self.detail = [], None
         self.extractions = list(extractions) or [FULL]
         self.research = research
         self.edits, self.edit_inputs, self.notes_for = list(edits), [], []

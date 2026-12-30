@@ -51,6 +51,16 @@ def test_rejects_requests_other_sites_could_send(base, headers):
     assert error.value.code == 403
 
 
+def test_app_gets_what_was_read_from_the_talk_every_turn(base):
+    read = lambda events: next(dict(e["facts"]) for e in events if e.get("facts"))
+    events, first = post(base + "/api/trip", {"text": "가온시 1박 2일"})
+    before = read(events)
+    assert before["도착지"] == "가온시" and before["날짜"] == "2027년 1월 9일(토)부터 1월 10일(일)까지, 1박 2일"
+    assert before["예산"] is None and before["숙소"] == "맡김"
+    events, done = post(base + "/api/answer", {"thread_id": first["thread_id"], "text": "20만원"})
+    assert read(events)["예산"] == "전체 200,000원"
+
+
 def test_answer_without_pending_question_is_rejected(base):
     with pytest.raises(urllib.error.HTTPError) as error:
         post(base + "/api/answer", {"thread_id": "nope", "text": "x"})
@@ -78,7 +88,7 @@ def test_stream_reports_each_node_as_it_runs(base):
     assert {d for n, d in started if n == "domain_agent"} == {
         "attractions", "restaurants", "hotels", "activities"}
     assert sorted(started, key=str) == sorted(finished, key=str)
-    assert [n for n, _ in finished][-4:] == ["join", "optimize_route", "validate", "write_itinerary"]
+    assert [n for n, _ in finished][-4:] == ["plan_route", "optimize_route", "validate", "write_itinerary"]
     assert done["type"] == "response"
 
 
@@ -149,3 +159,12 @@ def test_small_screen_hides_the_before_row_of_a_proposal(base):
     with urllib.request.urlopen(base + "/") as response:
         page = response.read().decode()
     assert ".track.was" in page  # .track의 display:grid보다 앞서야 숨는다
+
+
+def test_home_shows_the_title_and_start_button_then_the_first_question(base):
+    with urllib.request.urlopen(base + "/") as response:
+        page = response.read().decode()
+    assert '<body data-state="home"' in page and "[data-state=home]>:not(.begin){display:none!important}" in page
+    begin = re.search(r'<main class="begin".*?</main>', page, re.S).group(0)
+    assert re.sub(r"<[^>]+>|\s+", " ", begin).split() == ["AI", "Travel", "Companion", "시작하기"]
+    assert '<template id="opening">어디로 여행을 가실 예정이실까요?</template>' in page and 'id="from"' not in page

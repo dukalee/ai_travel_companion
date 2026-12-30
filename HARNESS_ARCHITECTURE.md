@@ -2,22 +2,26 @@
 
 ![HARNESS ARCHITECTURE](HARNESS_ARCHITECTURE.png)
 
+그림의 원본은 [docs/harness_architecture.html](docs/harness_architecture.html)이다. 고친 뒤 첫 줄 주석의 명령으로 다시 뽑는다.
+
 흐름과 코드는 [PRD.md](PRD.md) 4장에 있다. PDF 10–11쪽 재설계안을 따르며, 아래 컬럼·타입과 `pool`, `excluded_ids`, `clarify_count` 등은 이 프로젝트의 제안이다.
 
 ## 노드
 | 노드 | 종류 | 입력 | 출력 | 담당 에이전트 | 읽는 파일 | 쓰는 파일 |
 |---|---|---|---|---|---|---|
-| constraints | LLM+코드 | request | constraints, missing | 조건 추출 에이전트 | user_preferences.json, places.csv, hotels.csv, researched/*.json | - |
+| constraints | LLM+코드 | request, origin(내 위치 좌표. LLM에는 안 보냄) | origin(사용자가 적은 출발지), constraints(transfer 포함), missing, confirmed | 조건 추출 에이전트 | user_preferences.json, places.csv, hotels.csv, researched/*.json | - |
 | ask_user | LLM | request, constraints, missing | question | 대화 에이전트 | places.csv, hotels.csv, researched/*.json | - |
+| summarize | 코드 | constraints | question(정리한 조건) | 없음 | - | - |
 | clarify | 사람 | question | request, clarify_count | 사용자 | - | - |
 | check_data | 코드 | constraints | research_jobs | 없음 | places.csv, hotels.csv, researched/*.json | - |
 | free_api | 코드 | constraints, research_jobs | research_jobs(남은 것), api_report | 없음 | places.csv, hotels.csv, hours.json, researched/*.json (무료 API) | researched/<도시>.json (관광공사 장소만) |
 | research_agent ×최대 5 | LLM+웹 검색 | domain, count, names, constraints | research | 조사 에이전트 (agents/<영역>.py) | - (웹페이지) | - |
 | verify_sources | 코드 | research, research_jobs, constraints | research_report, research_round, shortage (채택한 장소는 researched/에 저장) | 없음 | places.csv, hotels.csv, researched/*.json | researched/<도시>.json |
-| domain_agent ×4 | LLM+코드 | domain, constraints | candidates | 추천 에이전트 (agents/<영역>.py) | places.csv 또는 hotels.csv, researched/*.json | - |
-| join | 코드 | candidates, constraints | pool (추정 위치는 카카오 로컬로 교정, 저장 안 함) | 없음 | - | - |
-| optimize_route | 코드 | pool, excluded_ids | itinerary, cost_sum | 없음 | hours.json, researched/*.json | - |
-| validate | 코드 | itinerary, cost_sum | violations, retry_count, excluded_ids | 없음 | hours.json, researched/*.json | - |
+| domain_agent ×4 | LLM+코드 | domain, constraints | candidates (top X 표시, 피할 곳 표시) | 추천 에이전트 (agents/<영역>.py) | places.csv 또는 hotels.csv, researched/*.json | - |
+| join | 코드 | candidates, constraints | pool, constraints.rejected(피할 곳) (추정 위치는 카카오 로컬로 교정, 저장 안 함) | 없음 | - | - |
+| plan_route | LLM+코드 | constraints, pool(top X), violations, route | route, plan_round, constraints.inside_meals | 플래너 에이전트 (agents/planner.py) | hours.json, researched/*.json | - |
+| optimize_route | 코드 | pool, constraints, route, excluded_ids | itinerary, cost_sum(왕복 교통비 포함) | 없음 | hours.json, researched/*.json | - |
+| validate | 코드 | itinerary, cost_sum, route, plan_round, draft | violations, retry_count, excluded_ids, route, draft (앞서 짠 안으로 되돌리면 itinerary, cost_sum, constraints) | 없음 | hours.json, researched/*.json | - |
 | write_itinerary | LLM+코드 | itinerary, constraints, pool | response, unmet_wishes | 일정 작성 에이전트 | - | - |
 | infeasible | 코드 | missing, violations | response | 없음 | places.csv, hotels.csv, researched/*.json | - |
 | edit_request | LLM+코드 | message, itinerary, constraints, pool, proposal, history, talk | edit, research_jobs, decision, talk, response | 수정 에이전트 | places.csv, hotels.csv, hours.json, researched/*.json | - |
@@ -32,6 +36,9 @@
 | 함수 | 반환 | 사용 노드 |
 |---|---|---|
 | city_center(city) | lat, lon | constraints |
+| transfer(city, origin, center, transport) | 출발지 이름, 편도 minutes, fare(대중교통 1인, 차 한 대), km, road(도로 km, 분) | constraints |
+| roads.learn(points) | 곳곳을 잇는 도로 거리와 시간. OSRM에서 받아 메모리에 둔다. 실패하면 직선거리로 어림 | constraints, join, revise |
+| roads.paths(points) | 구간마다 도로 모양과 km | 앱의 `/api/roads` (지도) |
 | research_plan(constraints, again) | 조사 작업 목록 | check_data |
 | tour_places(city, center, jobs) | 관광공사 장소, 운영시간, 휴무, 요금 | free_api |
 | drop_closed(city, report) | 행정안전부 인허가로 폐업한 식당을 뺀 결과 | free_api, verify_sources |
@@ -40,30 +47,42 @@
 | shortage(constraints) | 필수 장소가 모자란 영역 {need, have} | check_data, verify_sources, infeasible |
 | verify_research(city, research) | kept, dropped | verify_sources |
 | search_places(city, domain, preferences) | list[Place] | domain_agent |
-| unmet_wishes(places, constraints) | 하고 싶은 것·먹고 싶은 것 중 맞는 곳이 없는 것 | check_data, optimize_route, write_itinerary |
-| travel(a, b) | 분, 1인 비용 | optimize_route |
+| stay_unmet(place, constraints) | 숙소에 바란 것 중 이 숙소에서 확인되지 않은 것 | check_data, domain_agent, summarize |
+| unmet_wishes(places, constraints) | 하고 싶은 것·먹고 싶은 것·숙소에 바란 것 중 맞는 곳이 없는 것 | check_data, optimize_route, write_itinerary |
+| travel(a, b, car) | 분, 비용(대중교통 1인, 차 한 대) | plan_route, optimize_route |
+| planner.brief(pool, constraints) | 플래너가 읽을 자료 | plan_route |
+| planner.accept(route, pool, constraints) | 쓸 수 있는 것만 남긴 구조 | plan_route |
+| planner.lay_out(route, pool, constraints) | 플래너의 순서대로 계산한 itinerary | optimize_route |
+| planner.gaps(route, items, pool, constraints) | 플래너의 뜻대로 되지 않은 것 | validate |
 | group_poi(places, days) | 일자별 묶음 | optimize_route |
 | schedule(pool, constraints, excluded) | itinerary. 식당은 앞뒤 장소에서 덜 돌아가는 곳 | optimize_route |
-| sum_cost(itinerary) | int (원) | optimize_route |
+| sum_cost(itinerary) | 여행지에서 쓰는 돈(원) | trip_cost |
+| trip_cost(itinerary, constraints) | 왕복 교통비를 더한 총비용(원) | optimize_route, validate, revise |
+| day_window, meal_slots(constraints, day) | 그날 여행지에서 쓸 수 있는 시간과 먹을 끼니 | optimize_route, validate |
 | validate_plan(itinerary, constraints) | violations | validate |
 | exclusions(violations, ...) | excluded_ids | validate |
 | edit.research_jobs(edit, places, items) | 새로 원하는 곳의 조사 작업 | edit_request, free_api |
 | edit.revise(items, places, constraints, edit, passed) | 바뀐 itinerary, constraints, 못 한 일, violations | revise |
 
+### 장소 정보 (따로 도는 그래프)
+앱에서 장소를 누르면 `/api/place`가 노드 하나짜리 그래프 `place_info`를 부른다. 여행 그래프의 State를 바꾸지 않으므로 수정안을 기다리는 중에도 쓸 수 있다.
+`장소 정보 에이전트(agents/details.py, LLM+웹 검색) → verified(조회한 페이지가 근거인 항목만) → photos(출처 페이지의 대표 사진 주소) → researched/places/<해시>.json(30일)`
+
 ## 주요 타입
 | 타입 | 필드 |
 |---|---|
-| Constraints | destination, start_date, days, budget_krw, party_size, start_time, end_time, preferences, want_to_do·want_to_eat(null은 아직 안 물음, 빈 목록은 없음·추천에 맡김), must_visit, center(지도 중심: 저장된 장소의 중앙값, 없으면 LLM 추정) |
-| ItineraryItem | day, place_id, start, end, cost |
+| Constraints | destination, origin, start_date, days, party_size, companions, transport(car, transit), purpose, pace(relaxed, normal, packed), budget_krw, start_time, end_time, preferences, avoid, meal_requests, want_to_stay, stay_kind, stay_min_stars, stay_near, inside_meals, rejected, want_to_do·want_to_eat(null은 아직 안 물음, 빈 목록은 없음·추천에 맡김), must_visit, center(지도 중심: 저장된 장소의 중앙값, 없으면 LLM 추정), transfer(출발지 이름과 편도 시간·요금·거리. 모르면 null) |
+| ItineraryItem | day, place_id, start, end, cost, meals_inside(안에서 먹는 끼니 수), rating·rating_url, stars |
+| Route | hotel, days[{day, sights(순서대로), lunch, dinner}], note |
 | Change | kind(remove, replace, add, move, relax, improve), place_id, day, part, domain, goal(near, cheap), want, want_is_name, options |
 | Proposal | title, message, itinerary, cost_sum, constraints, unmet_wishes, trip, problems |
-| Violation | type(budget, hours, overlap, time, meal, lodging, must, empty), place_id, detail |
+| Violation | type(budget, hours, overlap, time, meal, lodging, must, empty, transfer), place_id, detail |
 
 ## 데이터 테이블
 | 파일 | 컬럼 |
 |---|---|
 | places.csv | id, city, domain, name, lat, lon, price_krw, duration_min, tags, status, source_url |
-| hotels.csv | id, city, name, lat, lon, price_per_night_krw, tags, status, weekend_price_krw, capacity, source_url |
+| hotels.csv | id, city, name, lat, lon, price_per_night_krw, tags, status, weekend_price_krw, capacity, source_url, stay_kind, stars(모르면 비움) |
 | hours.json | place_id → 요일별 open/close, 휴무일 |
 | researched/*.json | city, researched_at, asked, places (30일간 유효) |
 | user_preferences.json | preferences, avoid, transport |

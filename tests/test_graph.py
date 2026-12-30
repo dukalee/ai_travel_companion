@@ -44,14 +44,14 @@ def test_asks_one_missing_condition_at_a_time_in_order():
         assert "__interrupt__" in result
         result = graph.invoke(Command(resume=answer), run_config("t"))
     assert "__interrupt__" not in result
-    assert [a["ask"] for a in llm.asked] == ["시작일", "여행 일수", "전체 예산(원)"]
+    assert [a["ask"] for a in llm.asked] == ["시작일, 몇 박 며칠인지", "몇 박 며칠인지", "일행 전체 예산(원)"]
     assert all("missing" not in a for a in llm.asked)  # 나머지 항목은 LLM에 넘기지 않는다
 
 
 def test_question_is_written_by_the_llm_from_what_is_known():
     llm = FakeLLM({**FULL, "budget_krw": None}, FULL)
     graph, result = run(llm, "가온시 1박 2일")
-    assert result["__interrupt__"][0].value["question"] == "좋아요! 전체 예산(원)은 어떻게 할까요?"
+    assert result["__interrupt__"][0].value["question"] == "좋아요! 일행 전체 예산(원)은 어떻게 할까요?"
     asked = llm.asked[0]
     assert asked["conversation"] == "가온시 1박 2일"
     assert asked["known"]["목적지"] == "가온시"
@@ -71,7 +71,7 @@ def test_fictional_test_city_is_not_offered_to_the_user(monkeypatch):
 def test_conversation_keeps_both_sides_so_short_answers_make_sense():
     graph, _ = run(FakeLLM({**FULL, "budget_krw": None}, FULL), "가온시 1박 2일")
     result = graph.invoke(Command(resume="응, 그걸로"), run_config("t"))
-    assert result["request"] == "가온시 1박 2일\n안내원: 좋아요! 전체 예산(원)은 어떻게 할까요?\n사용자: 응, 그걸로"
+    assert result["request"] == "가온시 1박 2일\n안내원: 좋아요! 일행 전체 예산(원)은 어떻게 할까요?\n사용자: 응, 그걸로"
 
 
 def test_keeps_talking_until_conditions_are_filled():
@@ -102,7 +102,7 @@ def test_impossible_budget_ends_infeasible_after_two_replans():
     log = []
     _, result = run(FakeLLM({**FULL, "budget_krw": 10000}), log=log)
     assert result["retry_count"] == 3
-    assert [e["node"] for e in log].count("optimize_route") == 3
+    assert [e["node"] for e in log].count("optimize_route") == 6  # 플래너 3번, 코드 3번
     assert "예산" in result["response"]
 
 

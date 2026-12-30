@@ -226,35 +226,92 @@ const VERSIONS=[
    "안 되면 까닭을 말하고 일정을 그대로 둔다."
   ],
   "r": "이천에서 숙소를 바꾸는 수정안이 약 3.5초, 4,784토큰에 나왔다. 부산은 저장된 숙소가 하나뿐이라 조사까지 35.9초가 걸렸고, 1,667,300원이 688,000원이 됐다."
+ },
+ {
+  "id": "9",
+  "name": "출발지와 왕복 이동",
+  "when": "12-30",
+  "nodes": "constraints ask clarify check api research verify domain join optimize validate write infeasible edit revise propose confirm apply",
+  "loop": 1,
+  "mem": ["places.csv","hotels.csv","hours.json","user_preferences.json","관광공사 API","행정안전부 API","카카오 로컬","웹 검색","researched/*.json (30일)","agents/*.py 지시문","matches","+출발지"],
+  "add": "",
+  "chg": "constraints optimize validate revise",
+  "p": "일정이 여행지에 도착한 뒤부터 시작했다. 집에서 오가는 시간과 교통비가 빠져, 실제로는 지킬 수 없는 일정이 나올 수 있었다.",
+  "c": [
+   "타이틀 화면에서 시작해, 지도 위에서 출발지와 목적지를 적는다.",
+   "편도 시간과 요금을 직선거리로 어림해 첫날, 마지막 날, 예산에 넣는다.",
+   "오가는 동안 지나가는 끼니는 넣지 않는다.",
+   "적은 출발지는 모델이 위치를 어림한다. 내 위치 버튼의 좌표는 모델에 보내지 않는다."
+  ],
+  "r": "가짜 모델과 이천의 저장된 데이터로 확인했다. 부산 출발 이천 1박 2일은 편도 3시간 46분, 2명 왕복 187,600원으로 어림했고, 서울·부산 출발 28개 조합이 모두 돌아오는 시각과 예산을 지켰다. 실제 모델로는 돌리지 않았다."
+ },
+ {
+  "id": "10",
+  "name": "조건 대화, 추천 top X, 플래너",
+  "when": "12-30",
+  "nodes": "constraints ask summarize clarify check api research verify domain join plan optimize validate write infeasible edit revise propose confirm apply",
+  "loop": 1,
+  "mem": ["places.csv","hotels.csv","hours.json","user_preferences.json","관광공사 API","행정안전부 API","카카오 로컬","웹 검색","researched/*.json (30일)","agents/*.py 지시문","matches","출발지","+평점","+성급","+피할 곳"],
+  "add": "summarize plan",
+  "chg": "constraints ask check research verify domain join optimize validate",
+  "p": "“좋은 호텔”, “점심은 온천 안에서” 같은 말을 담을 칸이 없어 버려졌다. 하루의 구조도 코드가 거리로만 정해, 여행의 목적을 살리지 못했다.",
+  "c": [
+   "“어디로 여행을 가실 예정이실까요?”로 대화를 시작한다. 출발지, 날짜, 동행, 이동 수단, 목적, 식사, 숙소, 예산을 한 주제씩 묻는다.",
+   "말할 때마다 읽은 정보를 대화 아래 박스에 정리한다. 틀린 항목은 눌러서 고친다.",
+   "다 모으면 정리해 보여 주고, 확인을 받아야 일정을 짠다.",
+   "추천 에이전트는 영역마다 top X개를 고른다. 음식을 맡기면 평점 순, 숙소는 바란 것이 많이 맞는 순이다.",
+   "플래너 에이전트가 하루의 구조를 짜고, 시각과 비용은 코드가 계산한다. 걸리면 까닭을 받아 다시 짠다."
+  ],
+  "r": "실제 모델로 시나리오 6개를 돌려 모두 일정을 만들었고 제약을 지켰다. 평균 87점으로, 같은 후보를 코드만 짠 81.5점과 견줬다. 5개는 플래너의 안을 그대로 썼다. 웹 조사를 포함해 평균 102초, 106,220토큰이 들었다."
+ },
+ {
+  "id": "11",
+  "name": "도로 경로와 장소 정보",
+  "when": "12-30",
+  "nodes": "constraints ask summarize clarify check api research verify domain join plan optimize validate write infeasible edit revise propose confirm apply",
+  "loop": 1,
+  "mem": ["places.csv","hotels.csv","hours.json","user_preferences.json","관광공사 API","행정안전부 API","카카오 로컬","웹 검색","researched/*.json (30일)","agents/*.py 지시문","matches","출발지","평점","성급","피할 곳","+길찾기(OSRM)","+장소 정보(30일)"],
+  "add": "",
+  "chg": "constraints join optimize revise",
+  "p": "지도의 선이 직선이라 어느 길로 가는지, 얼마나 걸리고 드는지 알 수 없었다. 장소가 어떤 곳인지도 출처 페이지를 하나씩 열어야 알 수 있었다.",
+  "c": [
+   "도로 거리와 시간을 길찾기 서버에서 받아 시간표와 비용을 계산한다. 답이 없으면 직선거리로 어림한다.",
+   "지도에 도로를 따라 경로를 그리고 구간마다 시간과 비용을 적는다. 가는 길과 오는 길도 넣는다.",
+   "장소를 누르면 사진, 주소, 메뉴나 할 거리, 후기 요약, 출처가 팝업으로 뜬다. 여행 그래프와 따로 도는 에이전트가 찾는다.",
+   "첫날에 “숙소에서 첫 장소까지”를 한 번 더 세던 것을 뺐다."
+  ],
+  "r": "벤치마크 6개가 모두 제약을 지켰고 평균 89.3점(코드만 80.2점), 일정 하나에 평균 91초였다. 장소 정보는 처음 누르면 약 20초, 다시 누르면 바로 뜬다."
  }
 ];
 // 상자: [이름, 설명, x, y]. AI는 모델이 생각하는 상자
-const NODE={constraints:['조건 추출','LLM + 코드',0,24],ask:['대화로 묻기','LLM',224,24],clarify:['답변 받기','사용자',336,24],dispatch:['Dispatcher','분기',0,98],check:['데이터 확인','코드',0,98],api:['무료 API 조회','코드',112,98],research:['웹 조사','LLM, 영역별',224,98],verify:['출처 검증','코드',336,98],domain:['영역별 추천','LLM, 병렬 4',0,184],join:['후보 병합','코드',112,184],optimize:['동선·시간표','코드',224,184],validate:['제약 검사','코드',336,184],write:['일정 작성','LLM',448,184],infeasible:['실패 안내','코드',448,250],edit:['수정 요청 읽기','LLM',0,320],revise:['시간표 고치기','코드',112,320],propose:['수정안 설명','LLM',224,320],confirm:['승인 받기','사용자',336,320],apply:['반영·되돌리기','코드',448,320]};
-const AI=['constraints','ask','research','domain','write','edit','propose'],W=84,H=42;
+const NODE={constraints:['조건 추출','LLM + 코드',0,24],ask:['대화로 묻기','LLM',224,24],summarize:['조건 확인','코드',112,24],plan:['일정 구성','플래너 LLM',224,184],clarify:['답변 받기','사용자',336,24],dispatch:['Dispatcher','분기',0,98],check:['데이터 확인','코드',0,98],api:['무료 API 조회','코드',112,98],research:['웹 조사','LLM, 영역별',224,98],verify:['출처 검증','코드',336,98],domain:['영역별 추천','LLM, 병렬 4',0,184],join:['후보 병합','코드',112,184],optimize:['동선·시간표','코드',224,184],validate:['제약 검사','코드',336,184],write:['일정 작성','LLM',448,184],infeasible:['실패 안내','코드',448,250],edit:['수정 요청 읽기','LLM',0,320],revise:['시간표 고치기','코드',112,320],propose:['수정안 설명','LLM',224,320],confirm:['승인 받기','사용자',336,320],apply:['반영·되돌리기','코드',448,320]};
+const AI=['constraints','ask','research','domain','plan','write','edit','propose'],W=84,H=42;
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 let uid=0;
 function draw(v,plain){const has=v.nodes.split(' '),add=plain?[]:v.add.split(' '),chg=plain?[]:(v.chg||'').split(' '),k='m'+uid++,o=[],on=n=>has.includes(n);
+ const at=n=>(on('plan')&&{optimize:[336,184],validate:[448,184],write:[336,250]}[n])||NODE[n].slice(2);
  const arrow=(d,dash)=>o.push('<path d="'+d+'" fill="none" stroke="#7c8ca0" stroke-width="1.5"'+(dash?' stroke-dasharray="4 3"':'')+' marker-end="url(#'+k+')"/>');
- if(on('ask')){arrow('M84 45H222',1);arrow('M308 45H334',1);}else arrow('M84 45H334',1);
+ if(on('summarize')){arrow('M84 36H98V17H266V22',1);arrow('M84 52H110',1);arrow('M154 66V74H378V68',1);arrow('M308 45H334',1);}else if(on('ask')){arrow('M84 45H222',1);arrow('M308 45H334',1);}else arrow('M84 45H334',1);
  arrow('M378 24V11H42V22',1);
  if(on('check')||on('dispatch')){arrow('M42 66V96');arrow('M30 140V182');}else arrow('M42 66V182');
  if(on('api')){arrow('M84 119H110',1);arrow('M196 119H222',1);o.push('<path d="M154 140V168" fill="none" stroke="#7c8ca0" stroke-width="1.5" stroke-dasharray="4 3"/>');}else if(on('research'))arrow('M84 119H222',1);
  if(on('research')){arrow('M308 119H334',1);arrow('M378 140V168H56V182',1);arrow('M420 119H541V271H534',1);}
  if(v.loop){arrow('M378 98V82H60V96',1);if(on('api'))arrow('M66 140V154H266V142',1);}
  arrow('M84 205H110');arrow('M196 205H222');arrow('M308 205H334');arrow('M420 205H446');
- arrow('M366 226V240H266V228',1);arrow('M390 226V271H446',1);arrow('M0 45H-9V282H446',1);
+ if(on('plan')){arrow('M460 226V238H378V248');arrow('M478 226V244H266V228',1);arrow('M505 226V248',1);arrow('M0 45H-9V297H490V294',1);}
+ else{arrow('M366 226V240H266V228',1);arrow('M390 226V271H446',1);arrow('M0 45H-9V282H446',1);}
  const dy=on('edit')?74:0;
  if(dy){[84,196,308,420].forEach(x=>arrow('M'+x+' 341H'+(x+26)));arrow('M42 320V294H98V130H110',1);arrow('M404 140V172H434V302H154V318',1);o.push('<text x="532" y="312" font-size="9" text-anchor="end" fill="#46566a">일정이 완성된 뒤</text>');}
  const chips=[];let x=8,y=322+dy;v.mem.forEach(m=>{const fresh=m[0]==='+',t=fresh?m.slice(1):m,w=[...t].reduce((s,c)=>s+(c.charCodeAt(0)>255?9.4:5.3),0)+12;if(x+w>532){x=8;y+=21;}chips.push([x,y,w,t,fresh&&!plain]);x+=w+5;});
  const bottom=y+24;
  o.push('<rect x="0" y="'+(302+dy)+'" width="540" height="'+(bottom-302-dy)+'" rx="7" fill="#f6f8fa" stroke="#cdd6e0"/><text x="8" y="'+(316+dy)+'" font-size="9.5" font-weight="600" fill="#46566a">쓰는 데이터와 파일</text>');
  chips.forEach(([x,y,w,t,f])=>o.push('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="17" rx="4" fill="'+(f?'#d3f0e6':'#fff')+'" stroke="'+(f?'#1f9d76':'#cdd6e0')+'"/><text x="'+(x+w/2)+'" y="'+(y+12)+'" font-size="9.4" text-anchor="middle" fill="'+(f?'#0c6b4e':'#34424f')+'">'+esc(t)+'</text>'));
- has.forEach(n=>{const [t,s,x,y]=NODE[n],ai=AI.includes(n),a=add.includes(n),c=chg.includes(n),st=a?'#1f9d76':c?'#d08a12':ai?'#5b93d6':'#a9b6c4',fi=a?'#e3f6ef':c?'#fef4df':ai?'#eaf2fc':'#fff';
+ has.forEach(n=>{const [t,s]=NODE[n],[x,y]=at(n),ai=AI.includes(n),a=add.includes(n),c=chg.includes(n),st=a?'#1f9d76':c?'#d08a12':ai?'#5b93d6':'#a9b6c4',fi=a?'#e3f6ef':c?'#fef4df':ai?'#eaf2fc':'#fff';
   o.push('<rect x="'+x+'" y="'+y+'" width="'+W+'" height="'+H+'" rx="6" fill="'+fi+'" stroke="'+st+'" stroke-width="'+(a||c?2:1.3)+'"/><text x="'+(x+W/2)+'" y="'+(y+18)+'" font-size="11" font-weight="600" text-anchor="middle" fill="#1d2733">'+t+'</text><text x="'+(x+W/2)+'" y="'+(y+32)+'" font-size="8.6" text-anchor="middle" fill="#66768a">'+s+'</text>');});
  return '<svg viewBox="-12 6 556 '+(bottom-4)+'"><defs><marker id="'+k+'" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7c8ca0"/></marker></defs>'+o.join('')+'</svg>';}
 const KEY='<div class="key"><span><i style="background:#eaf2fc;border-color:#5b93d6"></i>모델이 생각하는 단계</span><span><i style="background:#fff;border-color:#a9b6c4"></i>코드 또는 사용자</span><span><i style="background:#e3f6ef;border-color:#1f9d76"></i>이 버전에서 새로 생김</span><span><i style="background:#fef4df;border-color:#d08a12"></i>이 버전에서 바뀜</span><span>점선: 필요할 때만 가는 길</span></div>';
 const pages=[],V=id=>VERSIONS.find(v=>v.id===id),rows=(head,list)=>'<table><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+list.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</table>',tag=k=>'<span class="tag '+k+'">'+({add:'더함',chg:'바꿈',keep:'그대로'})[k]+'</span>';
-pages.push('<h1>워크플로 변화 기록</h1><p class="lead">AI Travel Companion이 사례집의 설계안에서 출발해 지금의 구조가 되기까지 workflow와 harness가 어떻게 바뀌었는지 적는다. 2026년 12월 28일 하루의 기록이다. 숫자는 그때그때 실행하고 남긴 결과를 옮겼다.</p>'
+pages.push('<h1>워크플로 변화 기록</h1><p class="lead">AI Travel Companion이 사례집의 설계안에서 출발해 지금의 구조가 되기까지 workflow와 harness가 어떻게 바뀌었는지 적는다. 2026년 12월 28일부터 30일까지의 기록이다. 숫자는 그때그때 실행하고 남긴 결과를 옮겼다.</p>'
  +rows(['버전','이름','막힌 문제','결과'],[
  ['0','PDF 재설계안','','영역별 에이전트 네 개와 코드 검사. 이 프로젝트의 기준'],
  ['1','첫 구현','설계만 있고 코드가 없음','900개 조합 중 756건 성공, 성공한 일정은 모두 조건을 지킴'],
@@ -264,21 +321,28 @@ pages.push('<h1>워크플로 변화 기록</h1><p class="lead">AI Travel Compani
  ['5','부족하면 다시 조사','부산이 식당 부족으로 늘 실패','부산 2박 3일 완성, 위반 0건'],
  ['6','무료 API를 먼저','웹 조사가 느리고 비쌈','키가 없어 실제 효과는 재지 못함'],
  ['7','하고 싶은 것, 먹고 싶은 것','취향이 결과에 이어지지 않음','원하는 것 넷이 모두 일정에 들어감'],
- ['8','일정을 대화로 고치기','하나만 바꾸려 해도 처음부터 다시','말하면 바뀐 안을 보여 주고, 승인하면 반영']])
- +'<div style="margin-top:6mm"><h3>설계안과 가장 크게 달라진 점</h3><ol style="margin:0;padding-left:5mm"><li><b>모르는 도시도 계획한다.</b> 저장된 데이터, 무료 API, 웹 검색 순서로 찾고, 근거가 확인된 장소만 쓴다.</li><li><b>모자라면 스스로 다시 한다.</b> 조건이 비면 묻고, 장소가 부족하면 다시 조사하고, 검사에 걸리면 다시 짠다. 모두 한도가 있다.</li><li><b>취향이 끝까지 이어진다.</b> 하고 싶은 것과 먹고 싶은 것을 묻고, 찾고, 먼저 넣고, 못 넣으면 알린다.</li><li><b>완성된 뒤에도 고친다.</b> 말한 것만 바꾼 안을 견주어 보여 주고, 승인해야 반영한다.</li></ol></div>');
+ ['8','일정을 대화로 고치기','하나만 바꾸려 해도 처음부터 다시','말하면 바뀐 안을 보여 주고, 승인하면 반영'],
+ ['9','출발지와 왕복 이동','집에서 오가는 시간과 비용이 빠짐','첫날, 마지막 날, 예산에 추정값을 반영'],
+ ['10','조건 대화, 추천 top X, 플래너','숙소와 끼니에 대한 말이 버려지고, 코드가 거리로만 구조를 정함','실제 모델 벤치마크 6개에서 평균 87점, 코드만 짜면 81.5점'],
+ ['11','도로 경로와 장소 정보','직선만 보이고, 어떤 곳인지 알기 어려움','도로 경로와 구간별 시간·비용, 장소 정보 팝업']])
+ +'<div style="margin-top:6mm"><h3>설계안과 가장 크게 달라진 점</h3><ol style="margin:0;padding-left:5mm"><li><b>모르는 도시도 계획한다.</b> 저장된 데이터, 무료 API, 웹 검색 순서로 찾고, 근거가 확인된 장소만 쓴다.</li><li><b>모자라면 스스로 다시 한다.</b> 조건이 비면 묻고, 장소가 부족하면 다시 조사하고, 검사에 걸리면 다시 짠다. 모두 한도가 있다.</li><li><b>취향이 끝까지 이어진다.</b> 목적, 식사, 숙소까지 묻고, 찾고, 플래너가 하루에 엮고, 못 넣으면 알린다.</li><li><b>완성된 뒤에도 고친다.</b> 말한 것만 바꾼 안을 견주어 보여 주고, 승인해야 반영한다.</li></ol></div>');
 pages.push('<h2>설계안과 지금의 워크플로</h2><p class="lead">같은 자리에 같은 역할을 두었다. 오른쪽에서 초록색이 설계안에 없던 단계다.</p>'+KEY.replace('이 버전에서 새로 생김','설계안에 없던 것').replace(/<span><i style="background:#fef4df.*?<\/span>/,'')
- +'<div class="two" style="margin-top:6mm"><div><h3>PDF 재설계안 (버전 0)</h3>'+draw(V('0'),true)+'</div><div><h3>지금 (버전 8)</h3>'+draw({...V('8'),chg:'',add:'ask check api research verify edit revise propose confirm apply',mem:V('8').mem.map((m,i)=>i<4||m[0]==='+'?m:'+'+m)})+'</div></div>'
- +'<div class="two" style="margin-top:6mm;font-size:9.5pt"><p>설계안은 조건이 채워지면 곧바로 저장된 장소에서 찾는다. 데이터에 없는 도시는 다루지 않는다. DocentPro가 공개한 구조가 아니라 PDF 작성자의 학습용 설계다.</p><p>지금은 추천 앞에 데이터를 확인하고 채우는 네 단계가 있다. 위쪽 점선은 끼니나 숙소가 모자랄 때 다시 조사하는 길이고, 이때는 무료 API를 건너뛰고 바로 웹에서 찾는다. 아래 줄은 완성된 일정을 고치는 길이다. DocentPro 글에 나오는 “채팅에서 에이전트 재사용”에 해당한다.</p></div>');
+ +'<div class="two" style="margin-top:6mm"><div><h3>PDF 재설계안 (버전 0)</h3>'+draw(V('0'),true)+'</div><div><h3>지금 (버전 11)</h3>'+draw({...V('11'),chg:'',add:'ask summarize plan check api research verify edit revise propose confirm apply',mem:V('11').mem.map((m,i)=>i<4||m[0]==='+'?m:'+'+m)})+'</div></div>'
+ +'<div class="two" style="margin-top:6mm;font-size:9.5pt"><p>설계안은 조건이 채워지면 곧바로 저장된 장소에서 찾는다. 데이터에 없는 도시는 다루지 않는다. DocentPro가 공개한 구조가 아니라 PDF 작성자의 학습용 설계다.</p><p>지금은 조건을 확인받는 단계가 있고, 추천과 계산 사이에 플래너 에이전트가 있다. 추천 앞에는 데이터를 확인하고 채우는 네 단계가 있다. 위쪽 점선은 끼니나 숙소가 모자랄 때 다시 조사하는 길이고, 이때는 무료 API를 건너뛰고 바로 웹에서 찾는다. 아래 줄은 완성된 일정을 고치는 길이다. DocentPro 글에 나오는 “채팅에서 에이전트 재사용”에 해당한다.</p></div>');
 pages.push('<h2>구성 요소별 비교</h2>'+rows(['구성 요소','설계안','지금','','바꾼 이유'],[
  ['모델','LLM (모델은 정하지 않음)','gpt-6-luna 하나만. 대체 모델 없음',tag('chg'),'사용자가 정한 원칙'],
- ['조건 묻기','빠지면 되물음','LLM이 하나씩 물음. 필수 6가지, 안전 한도 20회',tag('chg'),'한꺼번에 묻지 않고 대화하듯이'],
- ['취향','선호 목록','하고 싶은 것과 먹고 싶은 것을 필수로 물음. 없으면 추천',tag('chg'),'말한 음식과 활동이 결과에 이어지도록'],
+ ['조건 묻기','빠지면 되물음','LLM이 한 주제씩 물음. 9가지를 모으고, 정리해 확인받음. 안전 한도 20회',tag('chg'),'한꺼번에 묻지 않고 대화하듯이'],
+ ['취향','선호 목록','목적, 식사, 숙소를 필수로 물음. 맡기면 추천. 식당은 평점 순',tag('chg'),'말한 음식과 활동이 결과에 이어지도록'],
  ['분기','Dispatcher 상자','LangGraph의 Send로 분기. 상자는 없음',tag('chg'),'하는 일이 분기뿐이라 노드가 필요 없음'],
  ['영역별 에이전트','에이전트 4개','노드 하나를 영역마다 실행. 지시문은 agents/에 따로',tag('chg'),'같은 코드를 되풀이하지 않고 지시만 다르게'],
  ['데이터','가상 도시 파일','저장된 데이터 → 무료 API → 웹 검색',tag('add'),'실제 도시를 계획하기 위해'],
  ['출처 검증','없음','조회한 URL, 좌표, 요금, 시간, 거리, 폐업, 중복 확인',tag('add'),'지어낸 장소를 막기 위해'],
  ['재조사','없음','꼭 필요한 장소가 모자랄 때만, 최대 2회',tag('add'),'조사했는데도 부족한 도시가 있음'],
+ ['플래너','없음','추천받은 top X개를 에이전트가 하루의 구조로 엮음. 안 되면 코드가 짬',tag('add'),'거리만 보면 여행의 목적과 끼니 부탁을 살리지 못함'],
  ['동선','묶고 순서 정하기','+ 덜 돌아가는 식당, 끼니 채우기, 원하는 곳 먼저',tag('chg'),'식당 때문에 같은 길을 오감'],
+ ['이동 시간','좌표로 계산','도로 거리와 시간(OSRM). 실패하면 좌표로 계산',tag('chg'),'직선으로는 실제 길과 시간을 알 수 없음'],
+ ['장소 정보','없음','누르면 사진, 메뉴, 후기 요약, 출처. 확인된 것만',tag('add'),'출처를 하나씩 열지 않고 보기 위해'],
+ ['출발지','없음','출발지에서 오가는 시간과 요금을 어림해 반영',tag('add'),'도착한 뒤만 계산하면 지킬 수 없는 일정이 나옴'],
  ['제약 검사','예산, 운영시간 등','+ 끼니, 숙소, 브레이크타임, 꼭 갈 곳',tag('chg'),'빠뜨리고도 성공으로 처리한 적이 있음'],
  ['완성된 뒤','끝','대화로 고치고, 승인해야 반영하고, 되돌릴 수 있음',tag('add'),'하나만 바꾸려 해도 처음부터 다시 적어야 했음'],
  ['계산','코드','코드. LLM은 장소와 숫자를 바꾸지 못함',tag('keep'),'설계안의 원칙을 이어받음'],
@@ -290,6 +354,11 @@ pages.push(ver(V('7'))+('<div class="two" style="margin-top:4mm;border-top:1.5px
 
 pages.push(ver(V('8')).replace('class="ver"','class="ver" style="height:101mm"')+'<div class="two" style="margin-top:3mm;border-top:1.5px solid #1d2733;padding-top:4mm;font-size:9.4pt"><div><h3>버전 8을 실제 모델로 돌려 고친 문제</h3><ul class="list" style="margin:0;padding-left:4mm"><li><b>“더 저렴한 숙소”를 웹에서 찾았다.</b> “숙소”를 특정한 것으로 읽어 33초를 썼다. 종류나 정도만 말한 낱말은 뺀다.</li><li><b>예산을 너무 많이 깎았다.</b> 40만원으로 낮추자 30만원 일정이 나왔다. 이제 새 예산에 가장 가까운 안을 고른다.</li><li><b>같은 페이지를 다른 출처로 봤다.</b> 주소의 세션 번호와 긴 값 때문에 감천문화마을이 여러 번 버려졌다. 같은 주소로 알아본다.</li><li><b>커피를 저녁 식사로 넣었다.</b> 카페는 끼니가 아니라 들르는 곳으로 읽게 했다.</li></ul></div><div><h3>이 버전을 읽을 때</h3><ul class="list" style="margin:0;padding-left:4mm"><li>실제 확인은 부산, 이천, 강릉에서 서른 번 남짓의 수정 요청으로 했다.</li><li>“더 싸게”와 “덜 이동하게”는 한 번에 두 곳까지만 바꾼다. 더 바꾸려면 한 번 더 말한다.</li><li>출처를 확인하지 못한 곳은 원해도 넣지 않고 까닭을 말한다.</li><li>상태는 메모리에 있어 서버를 다시 시작하면 고치던 일정이 사라진다.</li></ul></div></div>');
 
+pages.push(ver(V('9')));
+pages.push(ver(V('10')).replace('class="ver"','class="ver" style="height:105mm"'));
+pages.push(ver(V('11')).replace('class="ver"','class="ver" style="height:110mm"'));
+pages.push('<h2>벤치마크: 플래너가 정말 나은가</h2><p class="lead">정해 둔 사용자 여섯 명이 실제 gpt-6-luna와 대화해 일정을 만들게 했다. 같은 조건과 같은 후보로 코드만 짠 일정을 함께 만들어 견줬다.</p><div class="two"><div><h3>마지막 결과 (시나리오 6개 평균)</h3>'+rows(['','플래너','코드만'],[["평균 점수", "89.3", "80.2"], ["제약을 모두 지킨 일정", "6/6", "6/6"], ["바란 것이 들어간 비율", "91.3%", "85.5%"], ["원한 속도에 맞은 날", "91.7%", "38.8%"], ["하루 이동 시간", "68.5분", "85.8분"]])+'<p class="dim" style="margin-top:2mm;font-size:8.8pt">점수 100점: 제약을 모두 지킴 40, 바란 것이 들어간 비율 35, 원한 속도 10, 하루 이동 시간 15. 채점은 그래프의 검사와 따로 짠 코드가 한다.</p><h3 style="margin-top:4mm">시나리오별 점수</h3>'+rows(['시나리오','플래너','코드만','플래너가 못 지킨 바람'],[["강릉 바다와 카페", "97", "85", "없음"], ["강릉 해산물 못 먹음", "95", "81", "없음"], ["부산 맛집 맡김", "68", "68", "야경, 제때 하는 식사"], ["이천 온천과 좋은 호텔", "92", "73", "긴 빈 시간 없음"], ["이천 아이와 당일", "96", "95", "없음"], ["이천 빠듯한 예산", "88", "79", "없음"]])+'</div><div><h3>돌릴 때마다 고친 것</h3>'+rows(['차례','플래너 점수','바란 것','그 결과를 보고 고친 것'],[["1", "72.3 (코드만 65)", "50%", "한글 주소를 %로 바꿔 적으면 다른 페이지로 보고 확인된 곳까지 버리던 것. “유명 관광지”처럼 찾을 수 없는 바람. 긴 빈 시간과 늦은 점심을 플래너에게 알리지 않던 것"], ["2", "87.3 (코드만 82)", "91.8%", "주말 숙박비와 교통비를 뺀 예산을 플래너에게 주지 않던 것. 다시 짜는 한도를 2회에서 3회로"], ["3", "87 (코드만 81.5)", "94.7%", "더 고치지 않음. 부산은 세 번째 안도 예산을 넘어(두 번은 1만 5천원 안쪽) 코드의 안을 썼다"], ["4 (버전 11)", "89.3 (코드만 80.2)", "91.3%", "도로 거리로 계산하고 첫날의 겹친 이동을 뺀 뒤에 잰 값. 부산도 플래너의 안이 쓰였지만 야경은 넣지 못했다"]])+'<h3 style="margin-top:5mm">숫자를 읽을 때</h3><ul class="list" style="margin:0;padding-left:4mm;font-size:9.3pt"><li>시나리오마다 한 번씩만 돌렸다. 모델의 답이 매번 달라 몇 점 차이는 우연일 수 있다.</li><li>고칠 때 본 시나리오로 다시 쟀다. 처음 보는 여행에서도 같은 점수가 나온다는 뜻은 아니다.</li><li>차례 사이에 채점 항목, 이동 시간 계산, 저장된 장소가 달라졌다. 차례끼리의 점수 차이가 모두 플래너 덕은 아니다. 플래너와 코드만의 비교는 같은 차례 안에서 본다.</li><li>못 먹는 음식은 식당 이름과 분류로만 확인한다. 알레르기가 있으면 식당에 직접 물어야 한다.</li></ul></div></div>');
+
 // 동선 고치기 전후 평균 이동 시간
 const MOVE=[['이천',236.6,195.6],['가온시 (가상)',117.4,98.8],['강릉',175.6,171.2]],X=t=>90+t*1.5;let c='';
 [0,50,100,150,200,250].forEach(t=>c+='<line x1="'+X(t)+'" x2="'+X(t)+'" y1="10" y2="126" stroke="#e3e8ee"/><text x="'+X(t)+'" y="140" font-size="9.5" text-anchor="middle" fill="#66768a">'+t+(t===250?'분':'')+'</text>');
@@ -300,8 +369,8 @@ pages.push('<h2>실제로 재어 본 것</h2><p class="lead">실제 모델 실�
  ['4','이천 1박 2일, 2명 (대화로 조건 채움)','275,000원','-','-'],['5','부산 2박 3일, 2명 (식당만 재조사)','1,641,300원','44.5초','60,877'],
  ['7','부산 + 원하는 것 넷 (웹 조사 포함)','1,770,300원','49.8초','90,986'],['7','부산 + 원하는 것 넷 (저장된 데이터)','1,694,300원','19.5초','16,136'],['8','이천 수정: 더 저렴한 숙소','616,000 → 413,000원','약 3.5초','4,784'],['8','부산 수정: 더 저렴한 숙소 (숙소 조사 포함)','1,667,300 → 688,000원','35.9초','-']])
  +'<p class="dim" style="margin-top:2mm;font-size:8.8pt">“-”는 재지 않았거나 기록하지 않은 값이다. 버전 7의 시간과 토큰에는 두 번 묻는 대화가 들어 있다. 버전 7의 첫 줄은 같은 곳이 두 번 들어간 문제를 고치기 전의 결과다.</p>'
- +'<h3 style="margin-top:5mm">자동 테스트 수</h3><p style="font-size:9.5pt">버전 1 <b>22</b> → 2 <b>86</b> → 3 <b>97</b> → 4 <b>106</b> → 5 <b>114</b> → 6 <b>130</b> → 7 <b>143</b> → 8 <b>201</b>. OpenAI와 무료 API 호출만 가짜로 바꾸고 나머지는 실제 코드로 돈다.</p></div>'
+ +'<h3 style="margin-top:5mm">자동 테스트 수</h3><p style="font-size:9.5pt">버전 1 <b>22</b> → 2 <b>86</b> → 3 <b>97</b> → 4 <b>106</b> → 5 <b>114</b> → 6 <b>130</b> → 7 <b>143</b> → 8 <b>201</b> → 9 <b>246</b> → 10 <b>277</b> → 11 <b>296</b>. OpenAI와 무료 API 호출만 가짜로 바꾸고 나머지는 실제 코드로 돈다.</p></div>'
  +'<div><h3>버전 3의 평균 이동 시간</h3><svg viewBox="0 0 520 146">'+c+'</svg><div class="key" style="margin-top:2mm"><span>○ 고치기 전</span><span><b style="color:#1f9d76">●</b> 고친 뒤</span></div><p style="font-size:9.3pt">도시마다 무작위 일정 200개의 평균이다. 조건을 어긴 일정은 이천이 15개에서 9개로 줄었고, 나머지 두 곳은 전후 모두 0개다.</p><h3 style="margin-top:5mm">숫자를 읽을 때</h3><ul class="list" style="margin:0;padding-left:4mm;font-size:9.3pt"><li>이동 시간은 직선거리로 추정한 값이다. 실제 도로와 배차는 반영하지 않는다.</li><li>비용은 조사한 시점의 요금이고, 일부는 추정이다.</li></ul></div></div>');
-pages.push('<h2>바꾸거나 그만둔 것과 남은 일</h2><div class="two" style="margin-top:4mm"><div><h3>나빴거나 바꾼 결정</h3><ul class="list" style="padding-left:4mm;margin:0"><li><b>LLM 단독 버전.</b> 설계안의 V1은 만들지 않기로 했다.</li><li><b>되묻기 3회 제한.</b> 대화가 끊겨 20회 안전 한도로 바꿨다.</li><li><b>한꺼번에 묻기.</b> 시작일, 일수, 예산을 한 문장으로 물었다가 하나씩 묻게 고쳤다. 예산을 1인 기준으로 물은 것도 잘못이었다.</li><li><b>요금 없는 식당 버리기.</b> 너무 엄격해서 부산이 늘 실패했다. 추정 가격으로 쓰고 표시한다.</li><li><b>한 번 조사하면 끝.</b> 조사한 횟수가 아니라 남은 장소 수를 보게 바꿨다.</li><li><b>강릉 동선.</b> 식당 선택을 처음 고쳤을 때 끼니가 빠지는 일정이 생겼다. 두 방식으로 짜 보고 나은 쪽을 고르게 했다.</li></ul></div><div><h3>아직 확인하지 못한 것</h3><ul class="list" style="padding-left:4mm;margin:0"><li>무료 API의 실제 응답. 키를 넣은 뒤 항목 이름과 채워진 비율을 확인해야 한다.</li><li>가격 추정과 두 번째 재조사. 테스트로만 확인했다.</li><li>출처 페이지의 요금과 시간이 저장한 값과 같은지.</li></ul><h3 style="margin-top:6mm">다음에 바꿀 것</h3><ul class="list" style="padding-left:4mm;margin:0"><li>고친 일정 보관. 지금은 서버를 다시 시작하면 사라진다.</li><li>긴 빈 시간을 처음부터 줄이기. 지금은 “빈 시간 채워줘”라고 말하면 채운다.</li><li>인원 묻기. 말하지 않으면 1명으로 계산한다.</li><li>숙소 취향을 처음에 묻기. 지금은 완성된 뒤에 말해야 찾는다.</li></ul></div></div><div style="position:absolute;left:15mm;right:15mm;bottom:15mm;font-size:8.8pt;color:#46566a;border-top:1px solid #dfe5ec;padding-top:3mm"><b>출처</b> 버전 0: Enterprise_Multi_Agent_Architecture_10_Cases.pdf 9~11쪽. PDF 작성자의 학습용 재설계안이며 DocentPro의 실제 내부 구조가 아니다. 바탕이 된 글은 LangChain 고객 사례(2025-04-29, langchain.com/blog/customers-docentpro).<br>버전 1~8: 이 프로젝트의 작업 기록, original.md(버전 2), PRD.md, HARNESS_ARCHITECTURE.md, 코드. 버전 번호는 이 문서에서 붙인 것이다.</div>');
-document.body.innerHTML=pages.map((p,i)=>'<section class="page">'+p+'<div class="foot"><span>워크플로 변화 기록 · AI Travel Companion · 2026-12-28</span><span>'+(i+1)+' / '+pages.length+'</span></div></section>').join('');
+pages.push('<h2>바꾸거나 그만둔 것과 남은 일</h2><div class="two" style="margin-top:4mm"><div><h3>나빴거나 바꾼 결정</h3><ul class="list" style="padding-left:4mm;margin:0"><li><b>LLM 단독 버전.</b> 설계안의 V1은 만들지 않기로 했다.</li><li><b>되묻기 3회 제한.</b> 대화가 끊겨 20회 안전 한도로 바꿨다.</li><li><b>한꺼번에 묻기.</b> 시작일, 일수, 예산을 한 문장으로 물었다가 하나씩 묻게 고쳤다. 예산을 1인 기준으로 물은 것도 잘못이었다.</li><li><b>요금 없는 식당 버리기.</b> 너무 엄격해서 부산이 늘 실패했다. 추정 가격으로 쓰고 표시한다.</li><li><b>한 번 조사하면 끝.</b> 조사한 횟수가 아니라 남은 장소 수를 보게 바꿨다.</li><li><b>강릉 동선.</b> 식당 선택을 처음 고쳤을 때 끼니가 빠지는 일정이 생겼다. 두 방식으로 짜 보고 나은 쪽을 고르게 했다.</li></ul></div><div><h3>아직 확인하지 못한 것</h3><ul class="list" style="padding-left:4mm;margin:0"><li>무료 API의 실제 응답. 키를 넣은 뒤 항목 이름과 채워진 비율을 확인해야 한다.</li><li>가격 추정과 두 번째 재조사. 테스트로만 확인했다.</li><li>출처 페이지의 요금과 시간이 저장한 값과 같은지.</li></ul><h3 style="margin-top:6mm">다음에 바꿀 것</h3><ul class="list" style="padding-left:4mm;margin:0"><li>고친 일정 보관. 지금은 서버를 다시 시작하면 사라진다.</li><li>긴 빈 시간을 처음부터 줄이기. 지금은 “빈 시간 채워줘”라고 말하면 채운다.</li><li>대중교통 노선과 배차. 지금은 도로 거리로 어림한다.</li><li>벤치마크를 여러 번 돌려 흔들림 재기. 지금은 한 번씩이다.</li></ul></div></div><div style="position:absolute;left:15mm;right:15mm;bottom:15mm;font-size:8.8pt;color:#46566a;border-top:1px solid #dfe5ec;padding-top:3mm"><b>출처</b> 버전 0: Enterprise_Multi_Agent_Architecture_10_Cases.pdf 9~11쪽. PDF 작성자의 학습용 재설계안이며 DocentPro의 실제 내부 구조가 아니다. 바탕이 된 글은 LangChain 고객 사례(2025-04-29, langchain.com/blog/customers-docentpro).<br>버전 1~11: 이 프로젝트의 작업 기록, original.md(버전 2), PRD.md, HARNESS_ARCHITECTURE.md, docs/benchmark.md, 코드. 버전 번호는 이 문서에서 붙인 것이다.</div>');
+document.body.innerHTML=pages.map((p,i)=>'<section class="page">'+p+'<div class="foot"><span>워크플로 변화 기록 · AI Travel Companion · 2026-12-30</span><span>'+(i+1)+' / '+pages.length+'</span></div></section>').join('');
 </script></body></html>

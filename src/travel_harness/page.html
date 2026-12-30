@@ -3,6 +3,7 @@
 <title>AI Travel Companion</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" integrity="sha384-GIdEBaqGN9mNkDkMkzMHW8EKUqtpPIe/sLj1X7DIrnc9uPtLROJgmuDlh+3rBw0j" crossorigin="anonymous">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@6.0.1/latin-800.css" integrity="sha384-8eu981jL4gsSPpJlctt7yhN3C72roUuQwhdT70ZQbhTJQDAwQcbxbftqFdrfoSWV" crossorigin="anonymous">
 <style>
 body{color:#171d33;background:#eef0f6;--ink2:#56607c;--line:#dde1ec;--blue:#3450d6;--hotels:#8a4fa8;--restaurants:#d08a00;--activities:#c8432b;--attractions:#12907f;--travel:#4b5570;--free:#d5dae6;display:grid;grid-template-columns:372px minmax(0,1fr);height:100vh}
 *{box-sizing:border-box}html,body{margin:0;height:100%}h1,h2,p,ol,ul,dl,dd{margin:0;padding:0}ol,ul{list-style:none}button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}
@@ -12,13 +13,18 @@ body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;wor
 .chat{background:#fff;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
 .top{display:flex;justify-content:space-between;padding:17px 20px;font-weight:700;font-size:15.5px;border-bottom:1px solid var(--line)}
 .log{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.6}
-.ai{align-self:flex-start;background:#eef0f6;border-radius:16px 16px 16px 4px;padding:9px 14px;max-width:88%}[data-state=home] .ai{background:#fff}
+.ai{align-self:flex-start;background:#eef0f6;border-radius:16px 16px 16px 4px;padding:9px 14px;max-width:88%}
 .typing{display:flex;gap:5px;padding:14px}.typing i{width:7px;height:7px;border-radius:50%;background:#7d86a0;animation:t .6s infinite alternate}.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}@keyframes t{to{opacity:.25}}
 .act{align-self:flex-start;border:1.5px solid var(--blue);color:var(--blue);background:#fff;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600}
 .me{align-self:flex-end;background:var(--blue);color:#fff;border-radius:16px 16px 4px 16px;padding:9px 14px;max-width:88%}
 .sug{display:flex;flex-wrap:wrap;gap:7px}.sug button{border:1.5px solid #c3cbe6;background:#fff;border-radius:999px;padding:7px 13px;font-size:14px;text-align:left}.sug button:hover{border-color:var(--blue);color:var(--blue)}
 .write{padding:12px 16px 16px;display:flex;gap:8px;border-top:1px solid var(--line)}
 .write input{flex:1;min-width:0;border:1.5px solid #c3cbe6;border-radius:12px;padding:12px 13px;font-size:15px}.write button{border:0;border-radius:12px;background:var(--blue);color:#fff;font-weight:700;padding:0 16px}
+/* 대화에서 읽은 정보 */
+.facts{flex:none;margin:0 16px 12px;border:1.5px solid #c3cbe6;border-radius:14px;font-size:14px;color:#171d33;overflow:hidden}.facts.ready{border-color:var(--blue)}
+.facts summary{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;font-weight:680;list-style:none}.facts summary::-webkit-details-marker{display:none}.facts summary span{font-weight:500;color:var(--ink2)}.facts summary span:after{content:"";display:inline-block;width:6px;height:6px;border:solid var(--ink2);border-width:0 1.5px 1.5px 0;margin:0 2px 2px 9px;transform:rotate(-135deg) translate(-3px,-3px)}.facts[open] summary span:after{transform:rotate(45deg)}
+.facts ul{max-height:min(40dvh,330px);overflow:auto;padding:0 6px;margin-bottom:6px}@media(max-width:900px){.facts ul{max-height:28dvh}}.facts li button{width:100%;display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px;border:0;background:none;border-radius:8px;padding:2px 8px;text-align:left;line-height:1.45}.facts li button:hover:enabled{background:#eef0f6}.facts li button:disabled{opacity:1}
+.facts li span{color:var(--ink2)}.facts li b{font-weight:620}.facts li .yet{font-weight:400;color:#6b7591}.facts li .new{color:var(--blue)}.facts p{padding:0 14px 10px;font-size:13px;color:var(--ink2)}
 .steps li{padding:4px 0 4px 24px;position:relative;color:#7d86a0}.steps li:before{content:"";position:absolute;left:3px;top:12px;width:9px;height:9px;border-radius:50%;background:#cfd5e6}
 .steps [data-now=run]{color:#171d33;font-weight:650}.steps [data-now=run]:before{background:var(--blue);animation:p .7s infinite alternate}.steps [data-now=done]:before{background:var(--blue)}@keyframes p{to{box-shadow:0 0 0 6px #3450d62e}}
 /* 시간표 */
@@ -31,15 +37,30 @@ body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;wor
 .track{position:relative;height:88px;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/26 - 1px),#e8ebf3 calc(100%/26 - 1px) calc(100%/26),transparent calc(100%/26) calc(100%/13))}
 .block{position:absolute;top:0;bottom:0;border:0;border-top:5px solid var(--k);border-radius:4px 4px 7px 7px;background:color-mix(in srgb,var(--k) 12%,#fff);text-align:left;padding:6px 7px;font-size:13.5px;line-height:1.32;display:flex;flex-direction:column;justify-content:space-between}
 .block b{font-weight:670}.block small{font-size:12.5px;white-space:nowrap}.block:hover{background:color-mix(in srgb,var(--k) 24%,#fff)}.block.on{background:color-mix(in srgb,var(--k) 30%,#fff)}
-.move{position:absolute;top:44px;height:4px;border-radius:2px;background:var(--travel)}.info{border-top:1px solid var(--line);padding-top:13px;font-size:14.5px;line-height:1.55;color:var(--ink2);min-height:60px}.info b{color:#171d33;font-size:15.5px;margin-right:8px}.info a{color:var(--blue);border:0;background:none;padding:0;margin-right:14px;text-decoration:underline}
+.away{position:absolute;top:0;bottom:0;border-radius:6px;background:#e4e7ef;color:var(--ink2);font-size:12.5px;line-height:1.35;padding:7px;overflow:hidden}
+.move{position:absolute;top:44px;height:4px;border-radius:2px;background:var(--travel)}.info{border-top:1px solid var(--line);padding-top:13px;font-size:14.5px;line-height:1.55;color:var(--ink2)}.info b{color:#171d33;font-size:15.5px;margin-right:8px}.info a{color:var(--blue);border:0;background:none;padding:0;margin-right:14px;text-decoration:underline}
 /* 인포그래픽 */
-.low{display:grid;grid-template-columns:1.05fr 1.05fr 1fr;gap:14px;margin-top:14px}.low h2{font-size:15.5px}
+.low{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.low h2{font-size:15.5px}
 .hero{font-size:33px;font-weight:760;letter-spacing:-.03em;margin:2px 0 0;line-height:1.25}.hero+p{font-size:14px;color:var(--ink2)}
 .seg{display:flex;gap:2px;height:24px;margin:14px 0 12px;position:relative}.seg i{border-radius:4px;background:var(--k);min-width:3px}.seg .rest{background:#e9ecf4;flex:1}
 dl{font-size:14px}dl div{display:grid;grid-template-columns:18px 1fr auto;padding:3.5px 0;align-items:center}dl div:before{content:"";width:10px;height:10px;border-radius:3px;background:var(--k)}dd{font-variant-numeric:tabular-nums;font-weight:620}
 .day{margin-top:13px}.day p{display:flex;justify-content:space-between;font-size:14px}.day p span{color:var(--ink2)}.day .seg{margin:6px 0 0;height:20px}
 .key{display:flex;flex-wrap:wrap;gap:4px 13px;margin-top:14px;font-size:13px;color:var(--ink2)}.key span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--k);margin-right:5px}
-#map{border-radius:14px;overflow:hidden;min-height:290px}
+/* 추천 경로: 지도와 구간 목록 */
+.way{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(290px,1fr);margin-top:14px;padding:0;overflow:hidden}#map{min-height:440px}
+.legs{display:flex;flex-direction:column;max-height:480px;min-height:0}.legs h2{font-size:15.5px;padding:16px 20px 8px}#legs{overflow:auto;flex:1;padding:0 12px 6px}
+.legs h3{margin:0}.legs h3 button{width:100%;display:flex;justify-content:space-between;gap:10px;border:0;border-top:1px solid var(--line);background:none;padding:9px 8px 5px;font-size:14.5px;font-weight:680;text-align:left}.legs h3 span{font-weight:500;color:var(--ink2);font-size:13px;white-space:nowrap}.legs h3 [aria-pressed=true]{color:var(--blue)}
+.leg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;border-radius:8px;font-size:13.5px;line-height:1.45}.leg:hover,.leg.on{background:#eef0f6}.leg button{border:0;background:none;text-align:left;padding:5px 0 5px 8px}.leg button small{display:block;font-size:12.5px;color:var(--ink2)}.leg a{align-self:center;color:var(--blue);font-size:12.5px;padding:6px 8px;white-space:nowrap}
+.legs .fine{margin:0;padding:9px 20px 13px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5}.legs .fine a{color:inherit}
+.tag{font-size:12.5px;font-weight:680;background:#fff;border:1.5px solid var(--c);color:#171d33;border-radius:7px;padding:1px 6px;white-space:nowrap;box-shadow:0 1px 4px #0003;pointer-events:none}
+/* 장소 정보: 누른 자리에서 뜬다 */
+.board{position:relative}#place{position:absolute;z-index:4;width:400px;background:#fff;border-radius:16px;box-shadow:0 0 0 1px #171d3314,0 14px 44px #171d3340;font-size:14.5px;line-height:1.55;animation:pop .18s cubic-bezier(.2,.8,.2,1)}@keyframes pop{from{transform:scale(.9);opacity:0}}
+#place:focus{outline:0}#place:before{content:"";position:absolute;left:var(--x);top:-7px;width:15px;height:15px;margin-left:-8px;background:#fff;transform:rotate(45deg);box-shadow:-1px -1px 0 #171d331c}#place.up:before{top:auto;bottom:-7px;box-shadow:1px 1px 0 #171d331c}
+.in{position:relative;border-radius:16px;overflow:auto;max-height:min(560px,72vh);background:#fff}.shots{display:flex;gap:3px;overflow-x:auto;scroll-snap-type:x proximity}.shots a{flex:0 0 auto;position:relative;scroll-snap-align:start}.shots img{display:block;height:176px;min-width:130px;max-width:360px;object-fit:cover;background:#e4e7ef}.shots a:only-child{flex:1}.shots a:only-child img{width:100%;max-width:none;height:200px}.shots span{position:absolute;left:6px;bottom:6px;background:#171d33c7;color:#fff;font-size:11.5px;border-radius:5px;padding:1px 6px}
+.about{padding:15px 18px 16px}.about h2{font-size:20px;letter-spacing:-.02em;line-height:1.3;padding-right:34px}.about h2+p{color:var(--ink2);font-size:13.5px}.about h3{font-size:14px;margin:14px 0 3px}.about a{color:var(--blue)}.about dl{margin-top:10px;font-size:14px}.about dl div{display:grid;grid-template-columns:48px minmax(0,1fr);padding:2px 0;align-items:start}.about dl div:before{content:none}.about dt{color:var(--ink2)}.about dd{font-weight:500;margin:0}
+.about li{display:flex;justify-content:space-between;gap:14px;padding:2.5px 0}.about li b{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}.about .from{display:block;font-size:13px}.about .from a{margin-right:12px}.about .wait{color:var(--ink2);margin-top:12px}
+.about .do{display:flex;gap:8px;margin-top:15px}.about .do>*{flex:1;text-align:center;border:1.5px solid #c3cbe6;border-radius:10px;background:#fff;color:#171d33;padding:8px;font-size:14px;font-weight:620;text-decoration:none}
+#shut{position:absolute;z-index:1;right:20px;top:11px;width:32px;height:32px;border:0;border-radius:50%;background:#fffffff0;box-shadow:0 1px 4px #0003;font-size:19px;line-height:1}.list td button{border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-decoration-color:#aab2c8;text-underline-offset:4px}
 /* 수정안: 지금과 바뀐 뒤를 나란히 */
 .block.new{box-shadow:0 0 0 2.5px var(--blue);z-index:1}.block.late small{color:var(--blue);font-weight:700}
 .was{height:42px;margin-bottom:8px;background:none!important}.was .block{border-top:0;border-radius:5px;background:#eceff5;color:var(--ink2);font-size:11.5px;padding:4px 6px;line-height:1.25;justify-content:center}.was .block.gone{background:#fff;box-shadow:inset 0 0 0 1.5px #aab2c8;text-decoration:line-through}.was .move{top:20px;height:3px;background:#aab2c8}
@@ -48,8 +69,18 @@ dl{font-size:14px}dl div{display:grid;grid-template-columns:18px 1fr auto;paddin
 .offer{align-self:stretch;border:1.5px solid var(--blue);border-radius:14px;padding:14px 16px;font-size:14.5px}.offer h3{margin:0 0 6px;font-size:16px}.offer ul{margin-bottom:8px}.offer s{color:var(--ink2)}.offer table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.offer td{border-top:1px solid var(--line);padding:5px 0}.offer td+td{text-align:right}.offer td:last-child{font-weight:650}.offer .ok{font-size:13px;color:var(--ink2);margin-top:8px}
 .acts{display:flex;gap:8px;margin-top:12px}.acts button{flex:1;border:1.5px solid var(--blue);border-radius:10px;padding:9px;background:#fff;color:var(--blue);font-weight:650}.acts .yes{background:var(--blue);color:#fff}.offer.past{border-color:var(--line);opacity:.65}.offer.past .acts{display:none}
 .top{white-space:nowrap;gap:8px;padding-inline:16px}.top span{display:flex;gap:5px}.top button{font-size:13.5px!important;padding:5px 10px!important}#fresh{border:1.5px solid #c3cbe6;background:#fff;border-radius:999px;padding:5px 13px;font-size:14px;font-weight:600}.info button{color:var(--blue);border:0;background:none;padding:0;margin-right:14px;text-decoration:underline}
-/* 처음 */
-body[data-state=home]{display:block}[data-state=home] .board,[data-state=home] .tabs{display:none}[data-state=home] .chat{background:none;border:0;max-width:660px;margin:auto;height:100vh;justify-content:center}[data-state=home] .top{border:0;padding:0 20px}[data-state=home] .log{flex:none;padding:10px 20px 18px}[data-state=home] .log h1{font-size:36px}[data-state=home] .write{border:0;order:1;padding:0 20px 14px}[data-state=home] .write input{background:#fff;padding:16px;font-size:16.5px}[data-state=home] #start{order:2;padding:0 20px 60px}#start{display:none}[data-state=home] #start{display:block}
+/* 처음: 도로 위에 걸린 표지판이 타이틀이다 */
+.begin{display:none;position:fixed;inset:0;overflow:hidden;background:#cfe6ee;--sign:#0a6a4c;--w:min(760px,90vw)}[data-state=home] .begin{display:block}[data-state=home]>:not(.begin){display:none!important}
+.scene{position:absolute;inset:0;transform-origin:50% 60%}.scene>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.post{position:absolute;top:16vh;height:54vh;width:clamp(9px,1.3vw,16px);background:linear-gradient(90deg,#e3e8ea 0 35%,#9eaab0 35%)}.post.l{left:calc(50% - var(--w)*.4)}.post.r{right:calc(50% - var(--w)*.4)}
+.sign{position:absolute;left:50%;top:clamp(28px,9vh,100px);width:var(--w);transform:translateX(-50%);background:var(--sign);color:#fff;border-radius:clamp(16px,2.4vw,28px);padding:clamp(8px,1vw,12px);box-shadow:0 10px 0 -2px #074a35}
+.panel{border:clamp(3px,.45vw,5px) solid #fff;border-radius:clamp(10px,1.6vw,18px);padding:clamp(22px,4vw,44px) clamp(20px,4.4vw,52px) clamp(20px,3.4vw,40px)}
+.sign h1{font:800 clamp(47px,11.2vw,108px)/.98 Overpass,"Pretendard Variable",Pretendard,sans-serif;letter-spacing:-.025em}.sign h1 span{display:block}
+.sign button{margin-top:clamp(18px,2.8vw,32px);border:0;border-radius:10px;background:#fff;color:var(--sign);font-size:clamp(19px,2vw,24px);font-weight:750;padding:15px 38px}.sign button:hover{background:#f7cf46;color:#123d30}.sign button:focus-visible{outline:4px solid #f7cf46;outline-offset:4px}
+/* 시작하면 길을 따라 앞으로 나아간다 */
+.leaving .scene{transform:scale(2.6);opacity:0;transition:transform .6s cubic-bezier(.6,0,.9,.5),opacity .25s .35s}
+@media(max-height:560px){.sign{top:14px}.sign h1{font-size:min(11vw,17vh)}.sign button{margin-top:12px;padding:10px 28px}.panel{padding-block:14px}}
+.spot{font-size:13px;font-weight:700;color:#fff;background:#12805c;border:2px solid #fff;border-radius:999px;padding:3px 10px;box-shadow:0 1px 5px #0005}.spot.to{background:#c8432b}
 .tabs{display:none}
 /* 일정이 없는 동안: 이야기 중인 지역 지도 */
 .board:has(#empty:not([hidden])){padding:0;overflow:hidden}.board:has(#empty:not([hidden])) .hd{display:none}
@@ -59,7 +90,6 @@ body[data-state=home]{display:block}[data-state=home] .board,[data-state=home] .
 .chat{position:relative;z-index:5}.top{align-items:center}#flow{border:1.5px solid #c3cbe6;background:#fff;border-radius:999px;padding:5px 13px;font-size:14px;font-weight:600;color:var(--blue)}#flow[aria-expanded=true]{background:var(--blue);border-color:var(--blue);color:#fff}
 .drawer{position:fixed;z-index:4;top:0;bottom:0;left:372px;right:0;background:#f5f7f8;transform:translateX(-100%);visibility:hidden;transition:transform .34s cubic-bezier(.2,.8,.2,1),visibility 0s .34s}.drawer iframe{width:100%;height:100%;border:0;display:block}
 [data-flow=open] .drawer{transform:none;visibility:visible;transition:transform .34s cubic-bezier(.2,.8,.2,1)}
-[data-state=home][data-flow=open] .chat{width:372px;max-width:none;margin:0;background:#fff;border-right:1px solid var(--line)}[data-state=home][data-flow=open] .log h1{font-size:28px}
 .log a{color:var(--blue);font-size:14px;font-weight:500}.log p{white-space:pre-wrap}.fine{font-size:13px;color:var(--ink2);line-height:1.6;margin-top:14px}
 details{font-size:14px;color:var(--ink2)}summary{cursor:pointer}details ol{padding:6px 0}.steps [data-now=error]{color:#b3261e}.steps [data-now=error]:before{background:#b3261e}
 .plan{overflow-x:auto}#grid{min-width:840px}.block{overflow:hidden}.block b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.block small{display:flex;justify-content:space-between;gap:4px}.block i{font-style:normal;color:var(--ink2)}
@@ -67,34 +97,48 @@ details{font-size:14px;color:var(--ink2)}summary{cursor:pointer}details ol{paddi
 .empty{display:grid;place-items:center;min-height:230px;color:var(--ink2);font-size:15px}
 .list{margin-top:14px;overflow-x:auto}.list h2{font-size:15.5px;margin-bottom:8px}.list table{width:100%;min-width:660px;border-collapse:collapse;font-size:14px;line-height:1.5}.list th,.list td{border-top:1px solid var(--line);padding:9px 10px 9px 0;text-align:left;vertical-align:top}.list th{color:var(--ink2);font-weight:550;border:0;padding-top:0}.list .n{white-space:nowrap;font-variant-numeric:tabular-nums}.list a{color:var(--blue)}.list small{color:#7a5b00;white-space:nowrap}
 .pin{width:28px;height:28px;border-radius:50%;border:2.5px solid #fff;background:var(--c);color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center;padding:0;box-shadow:0 1px 5px #0005;z-index:1}.pin.hotels{border-radius:8px}.maplibregl-ctrl-attrib{font-size:10.5px}.pin.on{z-index:3;box-shadow:0 0 0 4px #fff,0 0 0 7px var(--c)}
-@media(max-width:1180px) and (min-width:901px){.low{grid-template-columns:1fr 1fr}#map{grid-column:1/-1}}
+@media(max-width:1180px){.way{grid-template-columns:1fr}.legs{max-height:none}#map{min-height:360px}}
 @media(max-width:900px){body{display:block;height:auto}.tabs{display:flex;position:sticky;top:0;z-index:9;background:#fff;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;background:none;padding:14px;font-weight:650;color:var(--ink2);border-bottom:3px solid transparent}.tabs [aria-pressed=true]{color:#171d33;border-color:var(--blue)}
-.top{display:none}.chat{height:calc(100dvh - 52px);border:0;padding-bottom:0}body[data-view=plan] .chat{display:none}body[data-view=chat]:not([data-state=home]) .board{display:none}[data-state=home] .top{display:block}
+.top{display:none}.chat{height:calc(100dvh - 52px);border:0;padding-bottom:0}body[data-view=plan] .chat{display:none}body[data-view=chat] .board{display:none}
 .board{padding:16px 14px 80px}.hours,.move,.track.was,.side{display:none}.line{display:block}.line>button b,.line>button span{display:inline;margin-right:7px}.track{height:auto;background:none;display:grid;gap:6px;margin-top:8px}#grid{min-width:0}.block{position:static;width:auto!important;border-top:0;border-left:5px solid var(--k);border-radius:4px 7px 7px 4px;flex-direction:row;padding:11px 12px;font-size:15px}.low{grid-template-columns:1fr}}
-@media(max-width:900px){[data-state=home] .top{display:flex}.block small{gap:10px}}
+@media(max-width:900px){.block small{gap:10px}.away{position:static;width:auto!important;padding:9px 12px;font-size:14px}.away{order:9}.away.first{order:-1}
+#place{position:fixed;left:0!important;right:0;top:auto!important;bottom:0;width:auto;z-index:12;border-radius:18px 18px 0 0;box-shadow:0 0 0 100vmax #171d3359}#place:before{content:none}.in{max-height:78dvh;border-radius:18px 18px 0 0}}
 /* 좁은 화면: 위 절반은 workflow, 아래 절반은 대화 */
-@media(max-width:900px){#empty{height:calc(100dvh - 52px)}body:not([data-state=home]) .top{display:flex;padding:9px 16px}.drawer{left:0;bottom:auto;height:46dvh;transform:translateY(-100%);z-index:10}[data-flow=open] .chat,[data-state=home][data-flow=open] .chat{width:auto;margin-top:46dvh;height:54dvh;border:0;justify-content:flex-start;overflow:auto}[data-flow=open] .tabs{display:none}}
+@media(max-width:900px){#empty{height:calc(100dvh - 52px)}body .top{display:flex;padding:9px 16px}.drawer{left:0;bottom:auto;height:46dvh;transform:translateY(-100%);z-index:10}[data-flow=open] .chat{width:auto;margin-top:46dvh;height:54dvh;border:0;justify-content:flex-start;overflow:auto}[data-flow=open] .tabs{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <body data-state="home" data-view="chat">
+<main class="begin"><div class="scene">
+<svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5fb0d8"/><stop offset=".62" stop-color="#d9eef0"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h1440v900H0z"/>
+<path fill="#fff" opacity=".85" d="M60 330c10-28 44-32 60-12 14-34 70-30 78 6 26-10 48 6 48 26H40c0-10 8-18 20-20zM1190 250c8-24 40-28 54-10 16-30 66-24 72 8 24-6 42 8 42 24h-184c0-12 6-20 16-22z"/>
+<path fill="#9cc4cf" d="M0 470c90-20 130-90 210-96 70-4 110 70 190 62 90-10 130-96 220-92 84 4 120 84 210 84 80 0 130-78 220-80 90 0 130 90 210 88 70-2 110-56 180-52v230H0z"/>
+<path fill="#5f9c9b" d="M0 520c80-46 150-60 240-22 70 30 130 34 210 10 60-18 120 40 270 44 150-2 200-66 290-54 80 10 130 34 210-6 80-38 150-24 220 14v110H0z"/>
+<path fill="#2f7467" d="M0 548c110-34 220-24 330 0 120 24 250 12 390 6 160 6 270 12 390-10 120-22 220-24 330 2v80H0z"/>
+<path fill="#c9b45c" d="M0 540h1440v360H0z"/><path fill="#b39d49" d="M0 600c260-34 470-50 720-60C980 550 1200 566 1440 604v36C1180 590 960 552 720 540 470 552 250 590 0 646z"/><path fill="#d9c671" d="M0 760C300 640 520 580 720 540 480 600 260 720 60 900H0zM1440 750C1150 636 920 580 720 540c240 60 470 180 660 360h60z"/></svg>
+<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path fill="#454d55" d="M499 600h2L1060 1000H-60z"/><path fill="#fff" d="M499.2 600h.2L-12 1000h-24zM500.6 600h.2L1036 1000h-24z"/><g fill="#f7cf46"><path d="M499.4 612H500.6L500.9 622H499.1Z"/><path d="M498.8 634H501.2L501.7 650H498.3Z"/><path d="M497.7 670H502.3L503.2 698H496.8Z"/><path d="M495.6 735H504.4L506 785H494Z"/><path d="M491.8 850H508.2L511 935H489Z"/></g></svg>
+<i class="post l"></i><i class="post r"></i>
+<div class="sign"><div class="panel"><h1><span>AI Travel</span> <span>Companion</span></h1><button type="button" id="begin">시작하기</button></div></div></div></main>
+<template id="opening">__OPENING__</template><template id="note">__NOTE__</template>
 <nav class="tabs" aria-label="화면"><button type="button" data-view="plan">일정</button><button type="button" data-view="chat" aria-pressed="true">대화</button></nav>
 <section class="chat" aria-label="대화"><header class="top">AI Travel Companion<span><button type="button" id="fresh" hidden>새 여행</button><button type="button" id="flow" aria-expanded="false" aria-controls="drawer">workflow 보기</button></span></header>
-<div class="log" id="log" aria-live="polite"><h1>어떤 여행을 원하세요?</h1><p>말씀하신 조건으로 시간표와 예산을 짜 드립니다. 빠진 조건은 여쭤볼게요.</p></div>
-<div id="start"><div class="sug"><button type="button">이천 테르메덴 1박 2일, 100만원, 2명, 2027년 1월 9일 출발</button><button type="button">강릉 1박 2일, 60만원, 2명, 2027년 1월 9일 출발</button></div><p class="fine">__NOTE__</p></div>
-<form class="write"><input id="text" aria-label="메시지" required maxlength="1000" autocomplete="off" placeholder="예: 이천 테르메덴 1박 2일, 100만원"><button>보내기</button></form></section>
+<div class="log" id="log" aria-live="polite"></div>
+<details class="facts" id="facts" open hidden><summary>읽은 정보<span></span></summary><ul></ul><p></p></details>
+<form class="write"><input id="text" aria-label="메시지" required maxlength="1000" autocomplete="off" placeholder="메시지를 적어 주세요"><button>보내기</button></form></section>
 <aside class="drawer" id="drawer" aria-label="workflow"></aside>
 <main class="board"><header class="hd"><div><h1 id="title"></h1><p id="meta"></p></div><p class="mode" id="mode"></p></header>
 <section id="empty" aria-label="여행 지역 지도"><div id="area"></div><p id="where" aria-live="polite"></p></section>
 <div id="plan" hidden>
 <section class="card plan" aria-label="시간표"><div id="grid"></div><div class="info" id="info" aria-live="polite"></div></section>
-<div class="low"><section class="card" id="money"></section><section class="card" id="time"></section><div id="map"></div></div>
+<section class="card way" aria-label="추천 경로"><div id="map"></div><div class="legs"><h2>추천 경로</h2><div id="legs"></div><p class="fine" id="how"></p></div></section>
+<div class="low"><section class="card" id="money"></section><section class="card" id="time"></section></div>
+<div id="place" role="dialog" aria-label="장소 정보" tabindex="-1" hidden></div>
 <section class="card list"><h2>장소와 출처</h2><table><thead><tr><th>날짜</th><th>시간</th><th>장소</th><th>이동</th><th>비용</th><th>고른 이유</th></tr></thead><tbody id="rows"></tbody></table></section>
-<p class="fine">이동 시간은 직선거리로 추정한 값이고, 지도의 선도 실제 도로가 아닙니다. 요금과 영업시간은 방문 전에 확인하세요.</p>
+<p class="fine">이동 시간과 요금은 추정값입니다. 교통 체증과 배차 시간은 넣지 않았고, 실제 기차, 버스, 항공편과 다를 수 있습니다. 요금과 영업시간은 방문 전에 확인하세요.</p>
 </div></main>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
 <script>
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
-const form = $('form'), input = $('#text'), send = $('form button');
+const form = $('.write'), input = $('#text'), send = $('.write button');
 let thread = null, items = [], trip = null, day = 0;
 let plan = null, was = null;  // plan: 완성된 일정(서버가 보낸 그대로), was: 수정안과 견줄 지금 일정의 {items, trip, cost}
 
@@ -110,6 +154,7 @@ const clear = (s) => { const node = $(s); node.textContent = ''; return node; };
 const won = (n) => n.toLocaleString('ko-KR') + '원';
 const min = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const dur = (m) => [m >= 60 && Math.floor(m / 60) + '시간', (m % 60 || !m) && m % 60 + '분'].filter(Boolean).join(' ');
+const clock = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const sum = (list, f) => list.reduce((a, i) => a + f(i), 0);
 const dated = (iso) => { const [y, m, d] = iso.split('-').map(Number); return m + '월 ' + d + '일 ' + '일월화수목금토'[new Date(y, m - 1, d).getDay()] + '요일'; };
 const DAY_COLORS = ['#171d33', '#66739c', '#2f7f9a', '#8d5a3a', '#5b7a2c'];
@@ -119,7 +164,7 @@ const days = () => [...new Set(items.map((i) => i.day))];
 /* ---------- 대화 ---------- */
 // 노드 이름을 사용자가 읽을 말로 바꾼다
 const DOING = {check_data: '저장된 장소 확인', free_api: '무료 공공 API에서 장소 찾기', research_agent: '모자란 곳만 웹에서 조사 (1~2분)',
-  verify_sources: '출처 검증', domain_agent: '어울리는 장소 고르기', join: '후보 합치기', optimize_route: '동선과 시간표 짜기',
+  verify_sources: '출처 검증', domain_agent: '어울리는 장소 고르기', join: '후보 합치기', plan_route: '하루하루 구성하기', optimize_route: '시간과 비용 계산',
   validate: '영업시간과 예산 검사', write_itinerary: '일정 정리', infeasible: '결과 정리',
   edit_request: '무엇을 바꿀지 읽기', revise: '시간표와 비용 다시 계산', propose: '달라지는 점 정리'};
 let progress = null, typing = null;
@@ -162,6 +207,73 @@ function view(v) {
   $$('.tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === v));
   if (v === 'plan' && !$('#plan').hidden) map?.show();
 }
+/* ---------- 대화 시작과 출발지 ---------- */
+const HERE = '내 위치', GO = '이대로 짜 주세요';
+let origin = null, mine = null;  // origin: 지도에 표시할 출발지 {lat, lon, name}. mine: 내 위치 버튼으로 받은 좌표
+function locate() {
+  const failed = (e) => say((e?.code === 1 ? '브라우저에서 위치 권한이 꺼져 있습니다.' : '내 위치를 찾지 못했습니다.') + ' 출발지를 직접 적어 주세요.');
+  if (!navigator.geolocation) { failed(); return; }
+  const asked = thread;
+  navigator.geolocation.getCurrentPosition(({coords}) => {
+    if (thread !== asked || send.disabled) return;  // 기다리는 동안 직접 적었다
+    const short = (n) => Math.round(n * 100) / 100;  // 1km 안팎까지만 쓴다. 도시 사이 이동을 어림하는 데 충분하다
+    mine = {lat: short(coords.latitude), lon: short(coords.longitude)};
+    submit(HERE);
+  }, failed, {timeout: 8000, maximumAge: 600000});
+}
+/* ---------- 대화에서 읽은 정보 ---------- */
+let known = {};  // 바로 앞에 보여 준 값. 이번 말로 달라진 것을 표시한다
+function showFacts(rows, ready) {
+  const box = $('#facts'), list = clear('#facts ul'), left = rows.filter((r) => r[1] === null).length;
+  box.hidden = !rows.length;
+  box.classList.toggle('ready', !!ready);
+  $('#facts summary span').textContent = left ? rows.length - left + '/' + rows.length : '모두 모음';
+  rows.forEach(([name, value]) => {
+    const b = el(el(list, 'li'), 'button', {type: 'button', 'data-fact': name, title: '눌러서 고치기'});
+    el(b, 'span', {}, name);
+    el(b, 'b', {class: value === null ? 'yet' : known[name] !== value ? 'new' : ''}, value ?? '아직');
+  });
+  known = Object.fromEntries(rows);
+  $('#facts p').textContent = '틀린 것은 눌러서 고쳐 적어 주세요.';
+  $('#log').scrollTop = 1e6;
+}
+$('#facts ul').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  input.value = b.dataset.fact + ': ';
+  input.focus();
+};
+function openChat() {  // 첫 질문은 정해진 말이라 모델을 부르지 않고 바로 묻는다
+  origin = mine = null;
+  known = {};
+  showFacts([]);
+  $('#facts').open = true;
+  clear('#log');
+  state('trip');
+  view('chat');
+  board('');
+  if ($('#note').innerHTML) el($('#log'), 'p', {class: 'fine', style: 'margin:0'}, $('#note').innerHTML);
+  say($('#opening').innerHTML);
+  input.placeholder = '예: 강릉, 1월 9일부터 1박 2일';
+  input.focus();
+}
+$('#begin').onclick = () => {
+  if (document.body.classList.contains('leaving')) return;
+  document.body.classList.add('leaving');
+  setTimeout(() => { document.body.classList.remove('leaving'); openChat(); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 600);
+};
+// 질문마다 바로 누를 수 있는 답
+const ANSWERS = {origin: [HERE], party_size: ['혼자', '2명'], transport: ['자가용', '대중교통'], want_to_do: ['여유롭게 쉬기', '유명 관광지 둘러보기', '상관없어요'],
+  want_to_eat: ['한식', '양식', '중식', '상관없어요'], want_to_stay: ['4성급 이상 호텔', '상관없어요']};
+function answers(list) {
+  if (!list) return;
+  const box = el($('#log'), 'div', {class: 'sug'});
+  list.forEach((t) => el(box, 'button', {type: 'button'}, t));
+  $('#log').scrollTop = 1e6;
+}
+const fee = (t) => (t.transfer ? t.transfer.fare * 2 * (t.transport === 'car' ? Math.ceil(t.party_size / 5) : t.party_size) : 0);  // 왕복 교통비
+const reach = (t) => (t.transfer ? t.transfer.name + '에서 편도 약 ' + dur(t.transfer.minutes) + '(추정)' : '');
+
 let area = null, note = '';  // 이야기 중인 지역 {name, lat, lon}과 지금 하는 일
 function board(message) {  // 일정이 없는 동안 오른쪽에는 그 지역 지도를 보여 준다
   $('#plan').hidden = true;
@@ -181,12 +293,16 @@ function showArea() {
 function handle(e) {
   if (e.type === 'run') return;
   if (e.type === 'node') {
-    if (e.area) { area = e.area; showArea(); }
+    if (e.area) { area = e.area; origin = e.origin; showArea(); }
+    if (e.facts) showFacts(e.facts);
     step(e);
   } else if (e.type === 'question') {
     thread = e.thread_id;
     untype();
     say(e.question);
+    $('#facts').classList.toggle('ready', e.ready);
+    if (e.ready) { $('#facts').open = true; $('#facts p').textContent = '이 정보가 맞나요? 틀린 것은 눌러서 고쳐 적어 주세요.'; }
+    answers(e.ready ? [GO] : ANSWERS[e.ask]);
     input.placeholder = '답변을 적어 주세요';
   } else if (e.type === 'proposal') {
     endProgress('확인을 마쳤습니다');
@@ -216,7 +332,8 @@ function handle(e) {
     if (e.itinerary) {
       endProgress('확인을 마쳤습니다');
       accept(e);
-      say(e.trip.destination + ' ' + $('#title').dataset.length + ' 일정을 만들었습니다. 모두 ' + won(e.cost_sum) + '으로, 예산에서 ' + won(e.trip.budget_krw - e.cost_sum) + ' 남습니다.');
+      say(e.trip.destination + ' ' + $('#title').dataset.length + ' 일정을 만들었습니다. 모두 ' + won(e.cost_sum) + '으로, 예산에서 ' + won(e.trip.budget_krw - e.cost_sum) + ' 남습니다.' + (e.trip.transfer ? ' ' + reach(e.trip) + ', 왕복 교통비 ' + won(fee(e.trip)) + '을 넣은 값입니다.' : ' 출발지의 위치를 몰라 오가는 시간과 교통비는 넣지 않았습니다.'));
+      if (e.note) say(e.note);
       if (e.unmet_wishes.length) say('넣지 못한 것: ' + e.unmet_wishes.join(', ') + '. 확인된 곳을 찾지 못했거나 시간·예산에 맞지 않았습니다.');
       say('바꾸고 싶은 점이 있으면 말씀해 주세요. 바뀐 일정을 먼저 보여 드리고, 승인하시면 반영합니다.');
       chips();
@@ -241,6 +358,9 @@ function settle() {  // 지난 수정안과 고를 거리는 더 누를 수 없�
 function accept(e) {  // e를 지금 일정으로 삼는다
   plan = {...plan, ...e};
   was = null;
+  if (e.facts) showFacts(e.facts);
+  $('#facts').classList.remove('ready');
+  $('#facts').open = false;  // 이제 일정이 중심이다
   $('#fresh').hidden = false;
   input.placeholder = '바꾸고 싶은 점을 적어 주세요';
   showPlan(plan);
@@ -265,8 +385,8 @@ function offer(e) {
   gone.forEach((n) => { const li = el(list, 'li'); el(li, 's', {}, n); li.append(' 빼기'); });
   come.forEach((n) => { const li = el(list, 'li'); el(li, 'b', {}, n); li.append(' 넣기'); });
   const table = el(box, 'table'), moved = (l) => dur(sum(l, (i) => i.travel_min));
-  const rows = [['비용', won(was.cost), won(e.cost_sum)], ['총 이동', moved(was.items), moved(e.itinerary)],
-    ['기간', length(was.trip), length(e.trip)], ['출발', dated(was.trip.start_date), dated(e.trip.start_date)], ['인원', was.trip.party_size + '명', e.trip.party_size + '명'],
+  const rows = [['비용', won(was.cost), won(e.cost_sum)], ['현지 이동', moved(was.items), moved(e.itinerary)],
+    ['기간', length(was.trip), length(e.trip)], ['출발', dated(was.trip.start_date), dated(e.trip.start_date)], ['이동 수단', ...[was.trip, e.trip].map((t) => (t.transport === 'car' ? '자가용' : '대중교통'))], ['인원', was.trip.party_size + '명', e.trip.party_size + '명'],
     ['예산', won(was.trip.budget_krw), won(e.trip.budget_krw)], ['하루 시간', was.trip.start_time + '–' + was.trip.end_time, e.trip.start_time + '–' + e.trip.end_time]];
   rows.filter((r, i) => i < 2 || r[1] !== r[2]).forEach((r) => { const tr = el(table, 'tr'); el(tr, 'td', {}, r[0]); el(tr, 'td', {}, r[1]); el(tr, 'td', {}, r[1] === r[2] ? '그대로' : r[2]); });
   el(box, 'p', {class: 'ok'}, '영업시간, 끼니, 예산 검사를 통과했습니다.' + (e.unmet_wishes.length ? ' 넣지 못한 것: ' + e.unmet_wishes.join(', ') : ''));
@@ -280,39 +400,39 @@ $('#log').onclick = (e) => {
   const b = e.target.closest('button');
   if (!b || send.disabled) return;
   if (b.dataset.decide) request('/api/decide', {thread_id: plan.thread_id, text: b.dataset.decide});
-  else if (b.closest('.sug')) submit(b.textContent);
+  else if (b.closest('.sug')) { if (b.textContent === HERE) locate(); else submit(b.textContent); }
 };
 $('#fresh').onclick = () => {
   if (send.disabled) return;
   settle();
+  flow(false);
   plan = was = thread = area = null;
   $('#fresh').hidden = true;
-  input.placeholder = '예: 이천 테르메덴 1박 2일, 100만원';
-  board('');
-  say('새 여행을 시작합니다. 어디로 가고 싶으세요?');
-  view('chat');
-  input.focus();
+  openChat();
 };
 
 form.onsubmit = (event) => { event.preventDefault(); submit(input.value.trim()); };
 async function submit(text) {
   if (!text || send.disabled) return;
-  if (document.body.dataset.state === 'home') { clear('#log'); state('trip'); }
   say(text, true);
   input.value = '';
   view('chat');
   if (!plan) {
-    if (!thread) area = null;  // 새 여행
+    if (!thread) { area = null; known = {}; showFacts([]); }  // 새 여행
     board('');
   }
-  await (plan ? request('/api/edit', {thread_id: plan.thread_id, text}) : request(thread ? '/api/answer' : '/api/trip', {thread_id: thread, text}));
+  await (plan ? request('/api/edit', {thread_id: plan.thread_id, text}) : request(thread ? '/api/answer' : '/api/trip', {thread_id: thread, text, origin: text === HERE || !thread ? mine : null}));
   if (queued) {  // 목적지를 바꾸는 것처럼 처음부터 다시 짜야 하는 말이었다
-    const next = queued;
+    const from = plan.trip.transfer?.name;
+    const next = !from || from === HERE || queued.includes(from) ? queued : from + '에서 출발. ' + queued;  // 출발지는 그대로 이어 쓴다
     queued = plan = was = thread = area = null;
     $('#fresh').hidden = true;
+    known = {};
+    showFacts([]);
+    $('#facts').open = true;
     board('');
     say('새 여행으로 다시 짭니다: ' + next);
-    await request('/api/trip', {text: next});
+    await request('/api/trip', {text: next, origin: mine});
   }
 }
 async function request(path, body) {
@@ -344,9 +464,8 @@ function flow(open) {
   $('#flow').textContent = open ? 'workflow 닫기' : 'workflow 보기';
 }
 $('#flow').onclick = () => flow(document.body.dataset.flow !== 'open');
-addEventListener('keydown', (e) => { if (e.key === 'Escape') flow(false); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (opened) shut(); else flow(false); } });
 addEventListener('message', (e) => { if (e.origin === location.origin && e.data === 'close-workflow') flow(false); });
-$('#start').onclick = (e) => { if (e.target.closest('.sug button')) { input.value = e.target.textContent; input.focus(); } };
 $('.tabs').onclick = (e) => { if (e.target.dataset.view) view(e.target.dataset.view); };
 
 /* ---------- 일정 ---------- */
@@ -364,12 +483,14 @@ function showPlan(e) {
   $('#title').textContent = trip.destination + ' ' + length(trip);
   $('#title').dataset.length = length(trip);
   $('#mode').textContent = was ? '바꾸기 전에 비교해 보세요' : '';
-  $('#meta').textContent = dated(items[0].date) + (trip.days > 1 ? '부터 ' + dated(items.at(-1).date) + '까지' : '') + ', ' + trip.party_size + '명';
+  $('#meta').textContent = dated(items[0].date) + (trip.days > 1 ? '부터 ' + dated(items.at(-1).date) + '까지' : '') + ', ' + trip.party_size + '명' + (trip.transfer ? ', ' + reach(trip) : '');
   $('#empty').hidden = true;
   $('#plan').hidden = false;
-  drawTimetable(); drawMoney(e.cost_sum); drawTime(); drawRows(); info(null);
-  map ||= makeMap();
-  map?.show();
+  shut();
+  $('#info').textContent = '장소를 누르면 사진, 메뉴나 할 거리, 후기 요약을 볼 수 있습니다.';
+  road = null;
+  drawTimetable(); drawMoney(e.cost_sum); drawTime(); drawRows(); drawLegs();
+  findRoads();
 }
 
 function drawTimetable() {
@@ -403,6 +524,11 @@ function drawTimetable() {
     const track = el(pair, 'div', {class: 'track'});
     if (innerWidth > 900) track.style.background = lines;
     if (differs) el(track, 'span', {class: 'side'}, '변경');
+    if (trip.transfer && now.length) {  // 첫날 오는 시간과 마지막 날 돌아가는 시간
+      const m = trip.transfer.minutes, away = (from, text, first) => el(track, 'span', {class: 'away' + (first ? ' first' : ''), title: text + ' ' + clock(from) + '–' + clock(from + m) + ', ' + won(fee(trip) / 2) + ' (추정)', style: 'left:' + x(from) + ';width:' + wide(m)}, text + ' ' + dur(m) + ' ' + won(fee(trip) / 2));
+      if (d === 1) away(min(trip.start_time), '가는 길', true);
+      if (d === trip.days) away(Math.max(...now.map((i) => min(i.end))), '오는 길');
+    }
     if (!now.length) el(track, 'span', {class: 'none'}, '이날은 일정에서 빠집니다');
     now.forEach((s) => {
       const start = min(s.start), twin = old?.find((o) => o.place_id === s.place_id);
@@ -417,14 +543,15 @@ function drawTimetable() {
 }
 
 function drawMoney(total) {
-  const cost = (k, list = items) => (k === 'travel' ? sum(list, (i) => i.travel_cost) : sum(list.filter((i) => i.domain === k), (i) => i.cost));
+  const cost = (k, list = items, t = list === items ? trip : was.trip) => (k === 'travel' ? sum(list, (i) => i.travel_cost) + fee(t) : sum(list.filter((i) => i.domain === k), (i) => i.cost));
   const kinds = Object.keys(KINDS).filter((k) => cost(k) || (was && cost(k, was.items))), box = clear('#money'), more = was ? total - was.cost : 0;
   el(box, 'h2', {}, '예산');
   el(box, 'p', {class: 'hero'}, won(trip.budget_krw - total) + ' 남음');
   const spent = el(box, 'p', {}, won(trip.budget_krw) + ' 중 ' + won(total) + ' 사용');
   if (more) { spent.append(' '); el(spent, 'span', {class: 'chg'}, signed(more, won)); }
-  const guessed = items.filter((i) => i.price_estimated).length;
+  const guessed = items.filter((i) => i.price_estimated && !i.meals_inside).length;
   if (guessed) el(box, 'p', {class: 'fine', style: 'margin-top:4px'}, '식당 ' + guessed + '곳은 가격을 찾지 못해 이 지역 식당의 중간 가격으로 계산했습니다.');
+  if (items.some((i) => i.meals_inside)) el(box, 'p', {class: 'fine', style: 'margin-top:4px'}, '관광지나 체험 장소 안에서 먹는 밥값은 이 지역 식당의 중간 가격으로 어림했습니다.');
   const bar = el(box, 'div', {class: 'seg', role: 'img', 'aria-label': '예산의 ' + Math.round(total / trip.budget_krw * 100) + '% 사용'}), list = el(box, 'dl', was ? {class: 'diff'} : {});
   kinds.forEach((k) => {
     el(bar, 'i', {title: KINDS[k] + ' ' + won(cost(k)), style: '--k:var(--' + k + ');width:' + cost(k) / trip.budget_krw * 100 + '%'});
@@ -439,14 +566,14 @@ function drawMoney(total) {
 
 function drawTime() {
   const box = clear('#time'), begin = min(trip.start_time);
-  const useOf = (all) => [...new Set(all.map((i) => i.day))].map((d) => {
-    const list = all.filter((i) => i.day === d), end = Math.max(...list.map((i) => min(i.end)));
-    const u = {travel: sum(list, (i) => i.travel_min)};
+  const useOf = (all, t) => [...new Set(all.map((i) => i.day))].map((d) => {
+    const list = all.filter((i) => i.day === d), m = t.transfer?.minutes || 0, back = d === t.days ? m : 0, end = Math.max(...list.map((i) => min(i.end))) + back;
+    const u = {travel: sum(list, (i) => i.travel_min) + (d === 1 ? m : 0) + back};
     ['activities', 'attractions', 'restaurants'].forEach((k) => { u[k] = sum(list.filter((i) => i.domain === k), (i) => i.stay); });
     u.free = Math.max(0, end - begin - sum(Object.values(u), (v) => v));
     return {d, u, all: sum(Object.values(u), (v) => v)};
   });
-  const uses = useOf(items), olds = was ? useOf(was.items) : [];
+  const uses = useOf(items, trip), olds = was ? useOf(was.items, was.trip) : [];
   const longest = Math.max(...[...uses, ...olds].map((n) => n.all));
   el(box, 'h2', {}, '하루를 쓰는 방법');
   uses.forEach(({d, u}) => {
@@ -469,46 +596,186 @@ function drawTime() {
 
 function drawRows() {
   const body = clear('#rows');
-  items.forEach((s) => {
+  const away = (go) => {  // 가는 길과 오는 길도 한 줄씩
+    const leg = trip.transfer && legs().find((l) => l.group === (go ? 'go' : 'back'));
+    if (!leg) return;
+    const tr = el(body, 'tr');
+    [leg.day + '일차', clock(leg.at) + '–' + clock(leg.at + leg.min), (go ? '가는 길: ' : '오는 길: ') + leg.from.name + ' → ' + leg.to.name, dur(leg.min), won(leg.cost), '추정값'].forEach((t, i) => el(tr, 'td', i === 2 || i === 5 ? {} : {class: 'n'}, t));
+  };
+  away(true);
+  items.forEach((s, index) => {
     const tr = el(body, 'tr');
     el(tr, 'td', {class: 'n'}, s.day + '일차 ' + s.label);
     el(tr, 'td', {class: 'n'}, s.stay ? s.start + '–' + s.end : s.start + ' 도착');
-    links(el(tr, 'td', {title: '근거 ID ' + s.place_id}, s.name + ' '), s);
+    const what = el(tr, 'td', {title: '근거 ID ' + s.place_id});
+    el(what, 'button', {type: 'button', 'data-i': index}, s.name + (s.meals_inside ? ' (식사 포함)' : ''));
+    what.append(' ');
+    links(what, s);
     el(tr, 'td', {class: 'n'}, s.travel_min ? dur(s.travel_min) : '-');
     const cost = el(tr, 'td', {class: 'n'}, won(s.cost + s.travel_cost));
     if (s.price_estimated) { cost.append(' '); el(cost, 'small', {}, '가격 추정'); }
     el(tr, 'td', {}, s.reason);
   });
+  away(false);
 }
 function links(parent, s) {
+  if (s.stars) parent.append(s.stars + '성급 ');
+  if (s.rating && web(s.rating_url)) { el(parent, 'a', {href: s.rating_url, target: '_blank', rel: 'noopener noreferrer'}, '평점 ' + s.rating + (s.rating_count ? ' (' + s.rating_count.toLocaleString('ko-KR') + ')' : '')); parent.append(' '); }
   if (web(s.source_url)) el(parent, 'a', {href: s.source_url, target: '_blank', rel: 'noopener noreferrer'}, '출처');
   if (s.location_estimated) { parent.append(' '); el(parent, 'small', {}, '위치 추정'); }
 }
 
-function info(index) {
-  const box = clear('#info'), s = items[index];
-  if (!s) { box.textContent = '장소를 누르면 고른 이유와 지도 위치를 볼 수 있습니다.'; return; }
-  el(box, 'b', {}, s.name);
-  box.append([s.stay ? s.start + '부터 ' + dur(s.stay) : s.start + ' 도착', s.cost ? won(s.cost) + (s.price_estimated ? '(추정)' : '') : '무료', s.travel_min && '앞에서 이동 ' + dur(s.travel_min)].filter(Boolean).join(', '));
-  el(box, 'br');
-  box.append((s.reason || '') + ' ');
-  el(box, 'button', {type: 'button'}, '대화로 바꾸기').onclick = () => { view('chat'); input.value = s.name + ' 대신 '; input.focus(); };
-  el(box, 'a', {href: 'https://map.kakao.com/link/map/' + encodeURIComponent(s.name.replaceAll(',', ' ')) + ',' + s.lat + ',' + s.lon, target: '_blank', rel: 'noopener noreferrer'}, '카카오맵');
-  links(box, s);
+/* ---------- 장소 정보 ---------- */
+const about = {};  // 이미 본 정보 {도시/place_id: Promise}
+const ITEMS = {restaurants: '메뉴', attractions: '볼거리와 할 거리', activities: '할 수 있는 것', hotels: '객실과 시설'};
+let opened = null, anchor = null;  // 지금 보고 있는 장소와 그것을 누른 자리
+function look_up(s) {
+  const key = trip.destination + '/' + s.place_id;
+  return about[key] ||= fetch('/api/place', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({thread_id: plan.thread_id, place_id: s.place_id})})
+    .then((r) => r.json()).catch(() => ({error: '정보를 불러오지 못했습니다'}))
+    .then((found) => { if (found.error) delete about[key]; return found; });  // 실패한 것은 다시 누르면 다시 찾는다
 }
-function pick(index) {
+function shut() {
+  $('#place').hidden = true;
+  $$('[data-i]').forEach((b) => b.classList.remove('on'));
+  map?.mark(null);
+  opened = anchor = null;
+}
+function place() {  // 누른 자리 바로 아래에, 자리가 없으면 위에 둔다
+  if (!opened || innerWidth <= 900) return;
+  const box = $('#place'), board = $('.board'), out = board.getBoundingClientRect(), at = anchor.getBoundingClientRect();
+  const wide = Math.min(400, board.clientWidth - 24), middle = (Math.max(at.left, out.left) + Math.min(at.right, out.right)) / 2 - out.left;
+  const left = Math.max(12, Math.min(middle - wide / 2, board.clientWidth - wide - 12)), high = box.offsetHeight;
+  const up = at.bottom + high + 14 > out.bottom && at.top - high - 14 > out.top;
+  box.style.width = wide + 'px';
+  box.style.left = left + 'px';
+  box.style.setProperty('--x', Math.max(22, Math.min(middle - left, wide - 22)) + 'px');
+  box.style.top = board.scrollTop + (up ? at.top - out.top - high - 11 : at.bottom - out.top + 11) + 'px';
+  box.classList.toggle('up', up);
+}
+function show(s, found) {
+  const box = clear('#place');
+  el(box, 'button', {type: 'button', id: 'shut', 'aria-label': '닫기'}, '×').onclick = shut;
+  const all = el(box, 'div', {class: 'in'});
+  if (found?.photos?.length) {
+    const shots = el(all, 'div', {class: 'shots'});
+    found.photos.filter((p) => web(p.image) && web(p.url)).forEach((p) => {
+      const a = el(shots, 'a', {href: p.url, target: '_blank', rel: 'noopener noreferrer'});
+      const img = el(a, 'img', {src: p.image, alt: s.name + ' 사진', referrerpolicy: 'no-referrer'});
+      const drop = () => { a.remove(); if (!shots.children.length) shots.remove(); place(); };
+      img.onerror = drop;
+      img.onload = () => { if (img.naturalWidth < 180 || img.naturalHeight < 120) drop(); else place(); };  // 아이콘 크기는 사진이 아니다
+      el(a, 'span', {}, p.title);
+    });
+  }
+  const body = el(all, 'div', {class: 'about'});
+  el(body, 'h2', {}, s.name);
+  el(body, 'p', {}, [KINDS[s.domain], s.stars && s.stars + '성급', s.rating && '평점 ' + s.rating + (s.rating_count ? ' (' + s.rating_count.toLocaleString('ko-KR') + ')' : '')].filter(Boolean).join(', '));
+  if (found?.summary) el(body, 'p', {style: 'margin-top:9px'}, found.summary);
+  const list = el(body, 'dl'), row = (name, value) => { const d = el(list, 'div'); el(d, 'dt', {}, name); return el(d, 'dd', {}, value); };
+  row('위치', found?.address || (s.location_estimated ? '지도의 위치는 추정입니다' : '지도에 표시한 곳'));
+  row('일정', s.day + '일차 ' + s.start + (s.stay ? '–' + s.end : ' 도착'));
+  row('비용', (s.cost ? won(s.cost) + ' (' + trip.party_size + '명' + (s.price_estimated ? ', 추정' : '') + ')' : '무료') + (found?.price_note ? '. ' + found.price_note : ''));
+  if (!found) el(body, 'p', {class: 'wait', role: 'status'}, '사진, ' + ITEMS[s.domain] + ', 후기를 찾고 있습니다. 처음 보는 곳은 20초쯤 걸립니다.');
+  if (found?.error) el(body, 'p', {class: 'wait', role: 'status'}, found.error);
+  if (found?.items?.length) {
+    el(body, 'h3', {}, ITEMS[s.domain]);
+    const items = el(body, 'ul');
+    found.items.forEach((i) => { const li = el(items, 'li'); el(li, 'span', {}, i.name); if (i.price_krw !== null) el(li, 'b', {}, i.price_krw ? won(i.price_krw) : '무료'); });
+  }
+  if (found?.review_summary) { el(body, 'h3', {}, '후기 요약'); el(body, 'p', {}, found.review_summary); }
+  if (s.reason) { el(body, 'h3', {}, '고른 이유'); el(body, 'p', {}, s.reason); }
+  const pages = [...(found?.pages || [])];
+  if (web(s.source_url) && !pages.some((p) => p.url === s.source_url)) pages.push({title: '일정의 요금과 시간', url: s.source_url});
+  if (web(s.rating_url)) pages.push({title: '평점', url: s.rating_url});
+  if (pages.length) {
+    el(body, 'h3', {}, '출처');
+    const from = el(body, 'p', {class: 'from'});
+    pages.filter((p) => web(p.url)).forEach((p) => { el(from, 'a', {href: p.url, target: '_blank', rel: 'noopener noreferrer'}, p.title); from.append(' '); });
+    if (found?.looked_at) from.append(dated(found.looked_at) + '에 확인');
+  }
+  const acts = el(body, 'div', {class: 'do'});
+  el(acts, 'a', {href: 'https://map.kakao.com/link/map/' + spot(s), target: '_blank', rel: 'noopener noreferrer'}, '카카오맵');
+  el(acts, 'button', {type: 'button'}, '대화로 바꾸기').onclick = () => { shut(); view('chat'); input.value = s.name + ' 대신 '; input.focus(); };
+}
+async function pick(index, from) {
+  const s = items[index];
+  if (opened === s) { shut(); return; }
+  shut();
+  opened = s; anchor = from;
   $$('[data-i]').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === index));
-  info(index);
-  map?.pick(index);
+  map?.mark(index);
+  const box = $('#place');
+  box.hidden = false;
+  show(s, null);
+  place();
+  box.focus({preventScroll: true});
+  const found = await look_up(s);
+  if (opened !== s) return;  // 그 사이 닫거나 다른 곳을 눌렀다
+  show(s, found);
+  place();
 }
+addEventListener('resize', place);
+document.addEventListener('click', (e) => { if (opened && e.target.isConnected && !e.target.closest('#place, [data-i], .pin')) shut(); });
+$('#rows').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) pick(Number(b.dataset.i), b); };
 $('#grid').onclick = (e) => {
   const block = e.target.closest('[data-i]'), head = e.target.closest('[data-day]');
-  if (block) pick(Number(block.dataset.i));
-  if (head) {
-    day = day === Number(head.dataset.day) ? 0 : Number(head.dataset.day);
-    $$('[data-day]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.day) === day));
-    map?.show();
-  }
+  if (block) pick(Number(block.dataset.i), block);
+  if (head) focusOn(head.dataset.day);
+};
+
+/* ---------- 추천 경로 ---------- */
+let road = null;  // 구간마다 {km, line}. 서버가 도로를 찾은 뒤에 채운다
+const roads = {};  // 이미 찾은 길 {장소 순서: Promise}
+const spot = (s) => encodeURIComponent(s.name.replaceAll(',', ' ')) + ',' + s.lat + ',' + s.lon;
+/** 차례로 지나는 구간. group은 'go'(가는 길), 날짜, 'back'(오는 길) */
+function legs() {
+  const local = items.slice(1).map((s, i) => ({group: String(s.day), day: s.day, from: items[i], to: s, at: min(s.start) - s.travel_min, min: s.travel_min, cost: s.travel_cost, walk: !s.travel_cost}));
+  if (!trip.transfer || !origin) return local;
+  const home = {...origin, name: trip.transfer.name}, m = trip.transfer.minutes, cost = fee(trip) / 2, last = items.filter((i) => i.day === trip.days);
+  return [{group: 'go', day: 1, from: home, to: items[0], at: min(trip.start_time), min: m, cost}, ...local,
+    {group: 'back', day: trip.days, from: items.at(-1), to: home, at: Math.max(...last.map((i) => min(i.end))), min: m, cost}];
+}
+async function findRoads() {
+  const ids = items.map((i) => i.place_id), key = JSON.stringify([ids, origin, !!trip.transfer]);
+  const found = await (roads[key] ||= fetch('/api/roads', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({thread_id: plan.thread_id})}).then((r) => r.json()).catch(() => ({})));
+  if (!found.legs?.length || !same(found.ids, ids)) delete roads[key];
+  if (!same(found.ids, ids) || !same(ids, items.map((i) => i.place_id)) || found.legs.length !== legs().length) return;
+  road = found.legs;
+  drawLegs();
+}
+function focusOn(group) {  // 하루나 가는 길만 본다. 다시 누르면 전체
+  day = day === group ? 0 : group;
+  $$('[data-day]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.day === day));
+  map?.show();
+}
+function drawLegs() {
+  const box = clear('#legs'), all = legs(), car = trip.transport === 'car';
+  day = 0;
+  $$('[data-day]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  [...new Set(all.map((l) => l.group))].forEach((group) => {
+    const mine = all.filter((l) => l.group === group), total = sum(mine, (l) => l.min), cost = sum(mine, (l) => l.cost);
+    const head = el(el(box, 'h3'), 'button', {type: 'button', 'data-day': group, 'aria-pressed': 'false', title: '지도에서 이 길만 보기'});
+    head.append({go: '가는 길', back: '오는 길'}[group] || group + '일차');
+    el(head, 'span', {}, dur(total) + ', ' + won(cost));
+    mine.forEach((l) => {
+      const n = all.indexOf(l), km = road?.[n]?.km, row = el(box, 'div', {class: 'leg', 'data-leg': n}), b = el(row, 'button', {type: 'button', title: '지도에서 보기'}, l.from.name + ' → ' + l.to.name);
+      const far = group === 'go' || group === 'back';
+      el(b, 'small', {}, (l.walk ? '걸어서 ' : far ? clock(l.at) + ' 출발, ' + clock(l.at + l.min) + ' 도착, ' : car ? '차로 ' : '대중교통 ') + (far ? '' : dur(l.min)) + (km && !l.walk ? (far ? '' : ', ') + km + 'km' : '') + (l.walk ? '' : (far && !km ? '' : ', ') + won(l.cost)));
+      el(row, 'a', {href: 'https://map.kakao.com/link/by/' + (l.walk ? 'walk' : car ? 'car' : 'traffic') + '/' + spot(l.from) + '/' + spot(l.to), target: '_blank', rel: 'noopener noreferrer', 'aria-label': l.from.name + '에서 ' + l.to.name + '까지 카카오맵 길찾기'}, '길찾기');
+    });
+  });
+  const how = clear('#how');
+  how.append((car ? '차가 막히지 않을 때의 시간이고, 비용은 기름값과 통행료를 어림한 값입니다. ' : '대중교통 시간과 요금은 노선이 아니라 거리로 어림한 값입니다. 떠나기 전에 길찾기로 확인하세요. ')
+    + (road ? '선은 도로를 따라간 경로입니다. ' : '점선은 도로가 아니라 직선입니다. '));
+  if (road) { how.append('경로 '); el(how, 'a', {href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer'}, '© OpenStreetMap 기여자'); how.append(', FOSSGIS OSRM. '); el(how, 'a', {href: 'https://www.openstreetmap.org/fixthemap', target: '_blank', rel: 'noopener noreferrer'}, '지도 오류 신고'); }
+  map ||= makeMap();
+  map?.show();
+}
+$('#legs').onclick = (e) => {
+  const head = e.target.closest('[data-day]'), row = e.target.closest('.leg');
+  if (head) focusOn(head.dataset.day);
+  else if (row && e.target.closest('button')) { $$('.leg').forEach((l) => l.classList.toggle('on', l === row)); map?.leg(Number(row.dataset.leg)); }
 };
 
 /* ---------- 지도 (MapLibre + OpenFreeMap) ---------- */
@@ -518,16 +785,34 @@ const korean = (view) => view.getStyle().layers.filter((l) => l.type === 'symbol
   .forEach((l) => view.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ko'], ['get', 'name']]));  // 지명은 한글로
 function makeRegion() {
   let view;
-  const target = () => (area ? {center: [area.lon, area.lat], zoom: 10.5} : {center: [127.8, 36.2], zoom: 6});  // 목적지를 모르면 전국
+  const target = () => (area || origin ? {center: [(area || origin).lon, (area || origin).lat], zoom: 10.5} : {center: [127.8, 36.2], zoom: 6});  // 아무것도 모르면 전국
   try {
     view = new maplibregl.Map({container: 'area', style: STYLE, ...target(), attributionControl: {compact: true}});
   } catch { $('#area').className = 'empty'; $('#area').textContent = '지도를 불러오지 못했습니다'; return null; }
   view.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-right');
   view.once('load', () => korean(view));
-  let shown = JSON.stringify(area);
+  let spots = [];
+  const mark = () => {
+    spots.forEach((s) => s.remove());
+    spots = [[origin, origin?.name, 'spot'], [area, area?.name, 'spot to']].filter(([at]) => at).map(([at, name, look]) => {
+      const node = document.createElement('div');
+      node.className = look;
+      node.textContent = name;
+      return new maplibregl.Marker({element: node}).setLngLat([at.lon, at.lat]).addTo(view);
+    });
+  };
+  const key = () => JSON.stringify([area, origin]);
+  let shown = key();
+  mark();
   return {go() {
-    if (shown === JSON.stringify(area)) return;  // 같은 지역이면 사용자가 움직인 지도를 그대로 둔다
-    shown = JSON.stringify(area);
+    if (shown === key()) return;  // 같은 지역이면 사용자가 움직인 지도를 그대로 둔다
+    shown = key();
+    mark();
+    if (area && origin && $('#area').offsetWidth) {  // 출발지와 목적지를 함께 보여 준다
+      const [a, b] = [area, origin];
+      view.fitBounds([[Math.min(a.lon, b.lon), Math.min(a.lat, b.lat)], [Math.max(a.lon, b.lon), Math.max(a.lat, b.lat)]], {padding: 110, maxZoom: 10.5, duration: 1800});
+      return;
+    }
     if ($('#area').offsetWidth) view.flyTo({...target(), duration: 1800}); else view.jumpTo(target());
   }};
 }
@@ -539,8 +824,8 @@ function makeMap() {
     view = new maplibregl.Map({container: 'map', style: STYLE, center: [items[0].lon, items[0].lat], zoom: 10, attributionControl: {compact: true}});
   } catch { return failed(); }  // WebGL을 쓸 수 없는 브라우저
   view.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-right');
-  let pins = [], routes = [], loaded = false;
-  const spread = () => {  // 겹치는 핀은 옆으로 비켜 놓는다
+  let pins = [], tags = [], home = null, loaded = false;
+  const spread = () => {  // 겹치는 핀은 옆으로 비켜 놓고, 겹치는 이름표는 숨긴다
     const placed = [];
     pins.forEach((p) => {
       const at = view.project([p.stop.lon, p.stop.lat]);
@@ -549,44 +834,85 @@ function makeMap() {
       placed.push([x, at.y]);
       p.marker.setOffset([x - at.x, 0]);
     });
-  };
-  view.on('move', spread);
-  const draw = () => {
-    routes.forEach((id) => { view.removeLayer(id); view.removeSource(id); });
-    routes = days().filter((d) => !day || d === day).map((d) => {
-      const path = items.filter((i) => i.day === d || (i.day === d - 1 && i.domain === 'hotels')).map((i) => [i.lon, i.lat]);
-      view.addSource('day' + d, {type: 'geojson', data: {type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: path}}});
-      view.addLayer({id: 'day' + d, type: 'line', source: 'day' + d, layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': colorOf(d), 'line-width': 3.5, 'line-opacity': .85}});
-      return 'day' + d;
+    const used = placed.map(([x, y]) => [x - 15, y - 15, x + 15, y + 15]);
+    tags.forEach((t) => {
+      const {x, y} = view.project(t.at), w = t.node.offsetWidth / 2 + 2, h = 13, r = [x - w, y - h, x + w, y + h];
+      const clash = !t.keep && used.some((u) => r[0] < u[2] && r[2] > u[0] && r[1] < u[3] && r[3] > u[1]);
+      t.node.style.visibility = clash ? 'hidden' : '';
+      if (!clash) used.push(r);
     });
   };
+  view.on('move', spread);
+  const tint = (l) => (l.group === 'go' || l.group === 'back' ? '#0a6a4c' : colorOf(l.day));
+  const lineOf = (l, n) => (road && !l.walk && road[n].line.length > 1 ? road[n].line : [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]]);
+  const middle = (line) => {  // 길이로 절반인 자리
+    const far = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1])), half = sum(far, (d) => d) / 2;
+    let gone = 0;
+    for (let i = 0; i < far.length; i++) {
+      if (gone + far[i] >= half) { const t = far[i] ? (half - gone) / far[i] : 0; return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t]; }
+      gone += far[i];
+    }
+    return line[0];
+  };
+  const seen = () => legs().map((l, n) => ({l, n, line: lineOf(l, n)})).filter(({l}) => !day || l.group === day);
+  const draw = () => view.getSource('ways').setData({type: 'FeatureCollection', features: seen().map(({l, line}) => (
+    {type: 'Feature', properties: {color: tint(l), road: !!road && !l.walk}, geometry: {type: 'LineString', coordinates: line}}))});
+  const fit = (points, zoom = 15) => {
+    const box = new maplibregl.LngLatBounds();
+    points.forEach((p) => box.extend(p));
+    view.fitBounds(box, {padding: {top: 46, left: 44, right: 62, bottom: 52}, maxZoom: zoom, duration: 0});
+  };
   view.once('load', () => {
-    loaded = true;
     korean(view);
+    view.addSource('ways', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+    const round = {'line-cap': 'round', 'line-join': 'round'};
+    view.addLayer({id: 'edge', type: 'line', source: 'ways', filter: ['get', 'road'], layout: round, paint: {'line-color': '#fff', 'line-width': 8}});
+    view.addLayer({id: 'road', type: 'line', source: 'ways', filter: ['get', 'road'], layout: round, paint: {'line-color': ['get', 'color'], 'line-width': 4.5}});
+    view.addLayer({id: 'guess', type: 'line', source: 'ways', filter: ['!', ['get', 'road']], paint: {'line-color': ['get', 'color'], 'line-width': 3, 'line-dasharray': [1.5, 1.2]}});
+    loaded = true;
     draw();
   });
   return {
-    show() {  // 전체 또는 고른 날과, 그날 출발하는 전날 숙소
+    show() {  // 전체, 하루(전날 숙소에서 출발), 가는 길, 오는 길 가운데 고른 것
       view.resize();
       pins.forEach((p) => p.marker.remove());
-      const box = new maplibregl.LngLatBounds();
-      pins = items.map((stop, index) => ({stop, index})).filter(({stop: s}) => !day || s.day === day || (s.day === day - 1 && s.domain === 'hotels')).map((p) => {
+      tags.forEach((t) => t.marker.remove());
+      home?.remove();
+      const ways = seen(), stops = day ? new Set(ways.flatMap(({l}) => [l.from, l.to])) : new Set(items);
+      if (day) items.filter((s) => String(s.day) === day).forEach((s) => stops.add(s));
+      pins = items.map((stop, index) => ({stop, index})).filter((p) => stops.has(p.stop)).map((p) => {
         const node = document.createElement('button');
         node.type = 'button'; node.className = 'pin ' + p.stop.domain; node.textContent = p.stop.label;
         node.style.setProperty('--c', colorOf(p.stop.day));
         node.setAttribute('aria-label', p.stop.day + '일차 ' + p.stop.name);
-        node.onclick = (e) => { e.stopPropagation(); pick(p.index); };
-        box.extend([p.stop.lon, p.stop.lat]);
+        node.onclick = (e) => { e.stopPropagation(); pick(p.index, node); };
         return {...p, node, marker: new maplibregl.Marker({element: node}).setLngLat([p.stop.lon, p.stop.lat]).addTo(view)};
       });
-      view.fitBounds(box, {padding: {top: 40, left: 34, right: 62, bottom: 58}, maxZoom: 15, duration: 0});
+      home = null;
+      if (trip.transfer && origin) {
+        const node = document.createElement('div');
+        node.className = 'spot'; node.textContent = trip.transfer.name;
+        home = new maplibregl.Marker({element: node}).setLngLat([origin.lon, origin.lat]).addTo(view);
+      }
+      tags = ways.filter(({l}) => l.min && (day || !['go', 'back'].includes(l.group))).map(({l, n, line}) => {
+        const node = document.createElement('div');
+        node.className = 'tag'; node.textContent = l.walk ? '걸어서 ' + dur(l.min) : dur(l.min) + ', ' + won(l.cost);
+        node.style.setProperty('--c', tint(l));
+        const at = middle(line);
+        return {n, at, node, marker: new maplibregl.Marker({element: node}).setLngLat(at).addTo(view)};
+      });
+      fit(day ? [...ways.flatMap(({line}) => line), ...pins.map((p) => [p.stop.lon, p.stop.lat])] : items.map((s) => [s.lon, s.lat]));
       spread();
       if (loaded) draw();
     },
-    pick(index) {
-      if (!pins.some((p) => p.index === index)) { day = 0; $$('[data-day]').forEach((b) => b.setAttribute('aria-pressed', 'false')); this.show(); }
-      pins.forEach((p) => p.node.classList.toggle('on', p.index === index));
-      view.easeTo({center: [items[index].lon, items[index].lat]});
+    mark(index) { pins.forEach((p) => p.node.classList.toggle('on', p.index === index)); },
+    leg(n) {  // 구간 하나를 크게 본다
+      const l = legs()[n];
+      if (day && day !== l.group) focusOn(day); else if (!day && ['go', 'back'].includes(l.group)) focusOn(l.group);
+      tags.forEach((t) => { t.keep = t.n === n; });
+      tags.sort((a, b) => !!b.keep - !!a.keep);
+      fit(lineOf(l, n));
+      spread();
     },
   };
 }

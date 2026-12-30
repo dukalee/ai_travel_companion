@@ -17,7 +17,8 @@ from .cli import make_llm
 from .config import load_env
 from .demo import DemoLLM
 from .graph import build_graph, run_config
-from .nodes import TRIP_FIELDS
+from . import place_info, roads, tools
+from .nodes import OPENING, TRIP_FIELDS, facts
 from .spec import WORKFLOW
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
@@ -69,6 +70,16 @@ def _fields(node, kind, values):
     return {k: values[k] for k in allowed if k in values}
 
 
+def _origin(body):
+    """브라우저가 준 내 위치. 없으면 None, 위치가 아니면 ValueError."""
+    if body.get("origin") is None:
+        return None
+    lat, lon = float(body["origin"]["lat"]), float(body["origin"]["lon"])
+    if not (abs(lat) <= 90 and abs(lon) <= 180):  # NaN도 여기서 걸린다
+        raise ValueError("origin")
+    return {"lat": lat, "lon": lon}
+
+
 class Server(ThreadingHTTPServer):
     # Windows에서는 이 옵션이 켜져 있으면 남이 쓰는 포트에도 조용히 붙는다
     allow_reuse_address = os.name != "nt"
@@ -77,6 +88,7 @@ class Server(ThreadingHTTPServer):
 
 def make_server(llm, port=8000, note=""):
     graph = build_graph(llm)
+    details = place_info.build(llm)
     runs = Runs()
     pending = set()  # 질문에 대한 답을 기다리는 thread_id
     # 일정이 완성된 여행 {thread_id: 지금 실행 번호}. 실행 중에는 빼 두어 같은 여행을 동시에 고치지 못하게 한다
@@ -87,10 +99,11 @@ def make_server(llm, port=8000, note=""):
         thread_id = body.get("thread_id")
         if path == "/api/trip" and text:
             thread_id = uuid.uuid4().hex
-            return thread_id, thread_id, {"request": text}
+            return thread_id, thread_id, {"request": f"안내원: {OPENING}\n사용자: {text}", "origin": _origin(body)}
         if path == "/api/answer" and thread_id in pending:
+            here = _origin(body)  # 출발지를 물었을 때 내 위치 버튼으로 답할 수 있다
             pending.discard(thread_id)
-            return thread_id, thread_id, Command(resume=text)
+            return thread_id, thread_id, Command(resume=text, update={"origin": here} if here else None)
         if path not in ("/api/edit", "/api/decide") or not text or thread_id not in planned:
             return None
         values = graph.get_state(run_config(thread_id)).values
@@ -109,6 +122,41 @@ def make_server(llm, port=8000, note=""):
             runs.close(run_id)
             run_id = uuid.uuid4().hex
         return thread_id, run_id, payload
+
+    def shown(thread_id):
+        """지금 화면에 있는 일정(수정안이 있으면 수정안)과 그 조건. 아직 일정이 없으면 None."""
+        values = graph.get_state(run_config(str(thread_id))).values
+        if not values.get("itinerary"):
+            return None
+        offer = values.get("proposal") or {}
+        return values, offer.get("itinerary") or values["itinerary"], offer.get("trip") or values["constraints"]
+
+    def road_lines(body):
+        """일정을 차례로 잇는 도로. 출발지를 알면 가는 길과 돌아오는 길을 앞뒤에 붙인다. 좌표는 받지 않고 이미 만든 일정의 길만 찾는다."""
+        if not (found := shown(body["thread_id"])):
+            return None
+        values, items, c = found
+        home = [values["origin"]] if c.get("transfer") and values.get("origin") else []
+        return {"ids": [i["place_id"] for i in items],
+                "legs": [] if c["destination"] in tools.FICTIONAL else roads.paths([*home, *items, *home])}
+
+    def about_place(body):
+        """일정에 있는 장소 하나의 자세한 정보. 처음 보는 곳은 웹에서 찾느라 20초쯤 걸린다."""
+        if not (found := shown(body["thread_id"])):
+            return None
+        values, items, c = found
+        place = next((i for i in [*items, *values["itinerary"]] if i["place_id"] == body["place_id"]), None)
+        if not place:
+            return None
+        if c["destination"] in tools.FICTIONAL:
+            return {"error": "가상 도시의 장소라 찾을 수 있는 정보가 없습니다"}
+        try:
+            return details.invoke({"city": c["destination"], "place": place})["info"]
+        except Exception as exc:  # 모델 호출 실패 등
+            print(f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            return {"error": "정보를 찾지 못했습니다. 잠시 뒤에 다시 눌러 주세요"}
+
+    asks = {"/api/roads": road_lines, "/api/place": about_place}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -131,7 +179,7 @@ def make_server(llm, port=8000, note=""):
             if not self.local_host():
                 return self.send(404, {"error": "not found"})
             if url.path == "/":
-                return self.send(200, PAGE.replace("__NOTE__", note), "text/html")
+                return self.send(200, PAGE.replace("__NOTE__", note).replace("__OPENING__", OPENING), "text/html")
             if url.path == "/workflow":
                 return self.send(200, WORKFLOW_PAGE, "text/html")
             if url.path == "/api/workflow":
@@ -152,6 +200,9 @@ def make_server(llm, port=8000, note=""):
                 return self.send(403, {"error": "forbidden"})
             try:
                 body = json.loads(raw)
+                if self.path in asks:
+                    answer = asks[self.path](body)
+                    return self.send(200, answer) if answer else self.send(400, {"error": "잘못된 요청입니다"})
                 text = str(body["text"]).strip()
                 step = next_step(self.path, body, text)
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -201,12 +252,13 @@ def make_server(llm, port=8000, note=""):
                         status = "error" if task.get("error") else "done"
                     output = _fields(info["node"], "writes", task.get("result")) if status == "done" else {}
                     c = output.get("constraints")  # 대화 중에도 앱이 그 지역을 지도에 보여 준다
-                    area = {"area": c["center"] and {"name": c["destination"], **c["center"]}} if c else {}
+                    area = {"area": c["center"] and {"name": c["destination"], **c["center"]}, "origin": output.get("origin"), "facts": facts(c)} if c and info["node"] == "constraints" else {}
                     self.emit({"output": output}, type="node", status=status, seconds=seconds, **info, **area)
                 values = graph.get_state(config).values
                 if asked and "question" in asked:
                     pending.add(thread_id)
-                    self.emit(type="question", thread_id=thread_id, question=asked["question"])
+                    self.emit(type="question", thread_id=thread_id, question=asked["question"],
+                              ask=(asked["missing"] or [None])[0], ready=asked["ready"])
                 elif asked:
                     offer = asked["proposal"]
                     self.emit(type="proposal", thread_id=thread_id, **{k: offer[k] for k in (
@@ -217,14 +269,14 @@ def make_server(llm, port=8000, note=""):
                               response=values["response"], request=edit.get("new_request"))
                 elif editing:
                     self.emit(type="plan", thread_id=thread_id, response=values["response"], can_undo=bool(values.get("history")),
-                              itinerary=values["itinerary"], unmet_wishes=values["unmet_wishes"], cost_sum=values["cost_sum"],
+                              itinerary=values["itinerary"], unmet_wishes=values["unmet_wishes"], cost_sum=values["cost_sum"], facts=facts(values["constraints"]),
                               trip={k: values["constraints"][k] for k in TRIP_FIELDS})
                 else:
                     rows = {} if values.get("violations") or values.get("missing") else {
                         "itinerary": values["itinerary"], "unmet_wishes": values["unmet_wishes"], "cost_sum": values["cost_sum"],
                         "trip": {k: values["constraints"][k] for k in TRIP_FIELDS}}
                     self.emit(type="response", thread_id=thread_id,
-                              response=values["response"], **rows)
+                              response=values["response"], note=(values.get("route") or {}).get("note"), **rows)
             except Exception as exc:  # 모델 호출 실패 등을 화면에 보여 준다
                 print(f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 for info, _ in running.values():
@@ -247,7 +299,7 @@ def main(argv=None) -> int:
         print("OPENAI_API_KEY를 설정하거나 --demo로 실행하세요.")
         return 2
     note = ("데모 모드: 입력과 상관없이 '가온시 1박 2일 20만원' 결과가 나옵니다. 가온시는 가상 도시라 지도 위치는 실제와 다릅니다."
-            if args.demo else "모델: gpt-6-luna. 처음 요청하는 도시는 웹에서 조사하므로 1~2분 걸립니다. 요금과 시간은 방문 전에 확인하세요.")
+            if args.demo else "모델: gpt-6-luna. 처음 요청하는 도시는 웹에서 조사하므로 1~2분 걸립니다. 요금과 시간은 방문 전에 확인하세요. 길을 찾으려고 출발지와 장소의 좌표를 길찾기 서버(FOSSGIS)에 보냅니다.")
     try:
         server = make_server(DemoLLM(delay=0.7) if args.demo else make_llm(), args.port, note)
     except OSError:

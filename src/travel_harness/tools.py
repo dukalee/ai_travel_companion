@@ -6,8 +6,9 @@ import math
 import re
 from datetime import date, timedelta
 from statistics import median
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
+from . import roads
 from .config import DATA_DIR, RESEARCH_DIR, RESEARCH_TTL_DAYS
 
 DOMAINS = ["attractions", "restaurants", "hotels", "activities"]
@@ -15,9 +16,21 @@ SIGHTS = ("attractions", "activities")
 FICTIONAL = {"가온시"}  # 테스트용 가상 도시. 웹에서 찾지 않는다
 MAX_KM_FROM_CENTER = 40
 SAME_PLACE_KM = 1  # 이름이 비슷하고 이보다 가까우면 같은 관광지로 본다
-SIGHTS_PER_DAY = 3
+PACE = {"relaxed": 2, "normal": 3, "packed": 4}  # 하루에 가는 관광지와 체험 수
+TOP = {"attractions": (3, 2), "activities": (2, 1), "restaurants": (2, 3), "hotels": (0, 3)}  # 플래너에게 넘길 추천 수: 일수 × 앞 + 뒤
+HOTELS_WANTED = 3  # 견주어 고를 수 있게 모으는 숙소 수
+STAY_KINDS = {"hotel": "호텔", "resort": "리조트", "pension": "펜션", "guesthouse": "게스트하우스", "hanok": "한옥", "camping": "캠핑·카라반"}
+STAY_AREA_KM = 5  # 원하는 동네에서 이 안에 있으면 그 지역 숙소로 본다
+TAG_WORDS = {"박물관": "museum", "미술관": "museum", "한식": "korean", "양식": "western", "중식": "chinese", "일식": "japanese", "분식": "snack", "카페": "cafe"}
+CAR_SEATS = 5
+LATE_LUNCH = 15 * 60
+LONG_IDLE = 180  # 갈 곳 없이 이만큼 비면 아쉬운 일정으로 본다
 MEALS_PER_DAY = 2
 LUNCH_FROM, DINNER_FROM = 11 * 60 + 30, 17 * 60 + 30
+WALK_KM = 1  # 이보다 가까우면 걷는다
+LOCAL_KM = 20  # 출발지에서 이보다 가까우면 시내 이동으로 계산한다
+MAX_TRANSFER_KM = 600  # 이보다 멀면 직선거리로 어림할 수 없어 왕복 이동을 계산하지 않는다
+MIN_VISIT_MIN = 120  # 오가는 시간을 빼고 이만큼도 남지 않으면 당일로 다녀올 수 없다
 PICK_WORTH_MIN = 10  # LLM이 추천한 식당이면 이만큼(분)까지는 더 돌아간다
 
 
@@ -49,7 +62,8 @@ def search_places(city: str, domain: str, preferences=()) -> list[dict]:
             "price_krw": int(row["price_per_night_krw" if hotels else "price_krw"]),
             "duration_min": 0 if hotels else int(row["duration_min"]),
             **({"weekend_price_krw": int(row["weekend_price_krw"] or row["price_per_night_krw"]),
-                "capacity": int(row["capacity"])} if hotels else {}),
+                "capacity": int(row["capacity"]),
+                "stay_kind": row["stay_kind"] or None, "stars": int(row["stars"]) if row["stars"] else None} if hotels else {}),
             "tags": row["tags"].split(";"), "source_url": row.get("source_url") or "",
         })
     for place in load_research(city).get("places", []):
@@ -111,7 +125,7 @@ def shortage(constraints: dict) -> dict:
     food = [p for p in search_places(city, "restaurants") if weekdays - set(opening[p["id"]]["closed_weekdays"])]
     have = {"attractions": len(search_places(city, "attractions")), "restaurants": len(food),
             "hotels": len(search_places(city, "hotels"))}
-    need = {"attractions": 1, "restaurants": days * (MEALS_PER_DAY if _wants_dinner(constraints) else 1),
+    need = {"attractions": 1, "restaurants": sum(len(meal_slots(constraints, d)) for d in range(1, days + 1)),
             "hotels": 1 if days > 1 else 0}
     return {d: {"need": need[d], "have": have[d]} for d in need if have[d] < need[d]}
 
@@ -124,7 +138,7 @@ def research_plan(constraints: dict, again: bool = False) -> list[dict]:
         return []
     asked, short = load_research(city).get("asked", {}), shortage(constraints)
     wanted = {"attractions": min(2 * days + 2, 12), "restaurants": min(2 * days + 2, 12),
-              "activities": 2, **({"hotels": 2} if days > 1 else {})}
+              "activities": 2, **({"hotels": HOTELS_WANTED} if days > 1 else {})}
     jobs, names = [], set()
     for domain in DOMAINS:
         names |= {p["name"] for p in search_places(city, domain)}
@@ -137,7 +151,7 @@ def research_plan(constraints: dict, again: bool = False) -> list[dict]:
     # 원하는 것에 맞는 곳이 저장돼 있지 않으면 그것부터 찾는다
     stored = [p for d in DOMAINS for p in search_places(city, d)]
     missing = [] if again else unmet_wishes(stored, constraints)
-    for domain in ("activities", "restaurants"):
+    for domain in ("activities", "restaurants", *(["hotels"] if days > 1 else [])):
         if wishes := [w for w in wishes_for(domain, constraints) if w in missing]:
             job = next((j for j in jobs if j["domain"] == domain), None)
             if not job:
@@ -145,6 +159,16 @@ def research_plan(constraints: dict, again: bool = False) -> list[dict]:
                        "exclude": [p["name"] for p in stored if p["domain"] == domain]}
                 jobs.append(job)
             job.update(wishes=wishes, count=max(job["count"], 2 * len(wishes)))
+    # 음식을 맡겼으면 평점으로 고르므로, 평점이 확인된 식당이 모자라면 한 번 찾는다
+    need = days * MEALS_PER_DAY
+    rated = sum(bool(p.get("rating")) for p in stored if p["domain"] == "restaurants")
+    if not again and constraints["destination"] not in FICTIONAL and constraints.get("want_to_eat") == [] and rated < need and asked.get("ratings", 0) < need:
+        job = next((j for j in jobs if j["domain"] == "restaurants"), None)
+        if not job:
+            job = {"domain": "restaurants", "count": 0, "target": asked.get("restaurants", 0), "names": [],
+                   "exclude": [p["name"] for p in stored if p["domain"] == "restaurants"]}
+            jobs.append(job)
+        job.update(rated=need, count=max(job["count"], need - rated))
     unknown = [w for w in constraints.get("must_visit", [])
                if not any(is_named(n, w) for n in names)]
     if unknown and not again:
@@ -157,11 +181,18 @@ def _url_key(url: str) -> tuple:
     # 아주 긴 값(목록 위치를 담은 암호문 등)은 모델이 뒤쪽을 잘못 옮기곤 해서 앞부분만 견준다
     query = tuple(sorted((k, v[:40]) for k, v in parse_qsl(parts.query) if not k.startswith("utm_")))
     path = re.sub(r"(;|%3B)jsessionid.*", "", parts.path, flags=re.I)  # 방문할 때마다 달라지는 세션 번호
-    return parts.netloc.lower().removeprefix("www."), path.rstrip("/"), query
+    return parts.netloc.lower().removeprefix("www."), unquote(path).rstrip("/"), query  # 한글 주소는 그대로 적기도 하고 %로 바꿔 적기도 한다
 
 
 def _times(text) -> list[str]:
     return [f"{int(h):02d}:{m}" for h, m in re.findall(r"(?<!\d)(\d{1,2}):([0-5]\d)", text or "") if int(h) <= 29]
+
+
+def _rating(raw: dict, opened: dict) -> dict:
+    """실제로 조회한 페이지에서 본 평점만 남긴다."""
+    if not 0 < (raw.get("rating") or 0) <= 5 or _url_key(raw.get("rating_url") or "") not in opened:
+        return {}
+    return {"rating": raw["rating"], "rating_count": raw.get("rating_count"), "rating_url": opened[_url_key(raw["rating_url"])]}
 
 
 def verify_research(city: str, research: dict) -> dict:
@@ -213,7 +244,9 @@ def verify_research(city: str, research: dict) -> dict:
                 "domain": domain, "name": raw["name"], "lat": raw["lat"], "lon": raw["lon"],
                 "price_krw": raw["price_krw"], "price_estimated": unpriced, "duration_min": 0 if hotel else raw["duration_min"],
                 **({"weekend_price_krw": raw["weekend_price_krw"] or raw["price_krw"],
-                    "capacity": max(raw["capacity"] or 2, 1)} if hotel else {}),
+                    "capacity": max(raw["capacity"] or 2, 1), "stay_kind": raw.get("stay_kind"),
+                    "stars": raw["stars"] if raw.get("stars") in range(1, 6) else None} if hotel else {}),
+                **_rating(raw, opened),
                 "tags": raw["tags"], "matches": raw["matches"], "source_url": raw["source_url"].strip() if raw["source_url"].strip().rstrip("/") in {u.rstrip("/") for u in result["sources"]}
                 else opened[_url_key(raw["source_url"])],
                 "location_estimated": raw["location_estimated"], "open": open_at,
@@ -255,27 +288,55 @@ def is_named(place_name: str, wanted: str) -> bool:
 
 
 def wishes_for(domain: str, constraints: dict) -> list[str]:
-    key = "want_to_eat" if domain == "restaurants" else "want_to_do" if domain in SIGHTS else None
-    return constraints.get(key) or []
+    if domain == "hotels":
+        return stay_unmet({}, constraints)
+    return constraints.get("want_to_eat" if domain == "restaurants" else "want_to_do") or []
+
+
+def kind_of(place: dict) -> str | None:
+    """숙소 종류. 예전에 조사해 적혀 있지 않은 곳은 이름으로 안다."""
+    names = {"리조트": "resort", "펜션": "pension", "게스트하우스": "guesthouse", "한옥": "hanok", "카라반": "camping", "글램핑": "camping", "호텔": "hotel", "Hotel": "hotel"}
+    if place.get("stay_kind") or place.get("domain") != "hotels":
+        return place.get("stay_kind")
+    return next((k for word, k in names.items() if word in place["name"]), None)
 
 
 def fulfils(place: dict, wish: str) -> bool:
     """조사 때 확인했거나(matches) 이름에 들어 있으면 원하는 것에 맞는 곳이다. 한 글자는 이름으로 판단하지 않는다."""
     word = wish.replace(" ", "")
     said = [m.replace(" ", "") for m in place.get("matches", [])]
+    if TAG_WORDS.get(word) in place.get("tags", []) or word == STAY_KINDS.get(kind_of(place)):
+        return True
     return word in said or (len(word) > 1 and any(word in text for text in (*said, place["name"].replace(" ", ""))))
 
 
+def stay_unmet(place: dict, constraints: dict) -> list[str]:
+    """숙소에 바라는 것 중 이 숙소에서 확인되지 않은 것. 빈 dict를 주면 바라는 것 전부다."""
+    c, out = constraints, []
+    kind, stars, near = c.get("stay_kind"), c.get("stay_min_stars"), c.get("stay_near")
+    if kind and kind_of(place) not in ({"hotel", "resort"} if kind == "hotel" else {kind}):
+        out.append(STAY_KINDS[kind])
+    if stars and (place.get("stars") or 0) < stars:
+        out.append(f"{stars}성급 이상")
+    if near and not (place and (near["name"].replace(" ", "") in place["name"].replace(" ", "")
+                                or near.get("lat") is not None and distance_km(place, near) <= STAY_AREA_KM)):
+        out.append(f'{near["name"]} 근처 숙소')
+    return out + [w for w in c.get("want_to_stay") or [] if not place or not fulfils(place, w)]
+
+
 def unmet_wishes(places: list[dict], constraints: dict) -> list[str]:
-    return [w for kind in (SIGHTS[0], "restaurants") for w in wishes_for(kind, constraints)
-            if not any(w in wishes_for(p["domain"], constraints) and fulfils(p, w) for p in places)]
+    missed = [w for kind in (SIGHTS[0], "restaurants") for w in wishes_for(kind, constraints)
+              if not any(p["domain"] != "hotels" and w in wishes_for(p["domain"], constraints) and fulfils(p, w) for p in places)]
+    if constraints.get("days", 1) > 1:  # 숙소는 한 곳이 모두 갖춰야 한다
+        missed += min((stay_unmet(p, constraints) for p in places if p["domain"] == "hotels"), key=len, default=stay_unmet({}, constraints))
+    return missed
 
 
 def wish_picks(places: list[dict], constraints: dict) -> set[str]:
     """원하는 것마다, 순위가 가장 높은 맞는 장소 하나의 ID. 같은 음식만 이어지지 않게 하나씩만 고른다."""
     first = {}
     for p in places:
-        for w in wishes_for(p["domain"], constraints):
+        for w in wishes_for(p["domain"], constraints) if p["domain"] != "hotels" else ():
             if fulfils(p, w):
                 first.setdefault((p["domain"] == "restaurants", w), p["id"])
     return set(first.values())
@@ -302,12 +363,84 @@ def distance_km(a: dict, b: dict) -> float:
     return 6371 * 2 * math.asin(math.sqrt(h))
 
 
-def travel(a: dict, b: dict) -> tuple[int, int]:
-    """(분, 1인 비용). 1km 이하는 걷고, 그 밖에는 대중교통."""
-    km = distance_km(a, b)
-    if km <= 1:
+def by_car(constraints: dict) -> bool:
+    return constraints.get("transport") == "car"
+
+
+def cars(constraints: dict) -> int:
+    return math.ceil(constraints["party_size"] / CAR_SEATS)
+
+
+def _move(km: float, car: bool, road: tuple[float, float] | None = None) -> tuple[int, int]:
+    """시내 이동 (분, 비용). 비용은 대중교통이면 1인, 차면 한 대 값이다. 1km 이하는 걷는다.
+    km는 직선거리이고, 도로 (km, 분)을 알면 그것으로 계산한다."""
+    if km <= WALK_KM:
         return math.ceil(km * 15), 0
+    if road and car:  # 도로에서 걸리는 시간에 세우는 5분을 더한다. 기름값은 1km마다 130원
+        return math.ceil(5 + road[1]), round(road[0] * 1.3) * 100
+    if road:
+        return math.ceil(10 + road[0] * 2.2), 1500
+    if car:  # 세우는 데 5분, 1km마다 2.2분과 기름값 180원
+        return math.ceil(5 + km * 2.2), round(km * 1.8) * 100
     return math.ceil(10 + km * 3), 1500
+
+
+def travel(a: dict, b: dict, car: bool = False) -> tuple[int, int]:
+    return _move(distance_km(a, b), car, roads.between(a, b))
+
+
+def sights_per_day(constraints: dict) -> int:
+    return PACE[constraints.get("pace") or "normal"]
+
+
+def transfer_by(name: str, km: float, transport: str | None, road: tuple[float, float] | None = None) -> dict:
+    """직선으로 km 떨어진 곳까지 편도 {name, minutes, fare, km, road}. 도로 (km, 분)을 알면 그것으로 어림한다. fare는 대중교통이면 1인, 차면 한 대 값이다."""
+    car = transport == "car"
+    if km <= LOCAL_KM:
+        minutes, fare = _move(km, car, road)
+    elif road and car:  # 도로에서 걸리는 시간에 타고 내리는 20분, 1km마다 기름값·통행료 200원
+        minutes, fare = math.ceil(20 + road[1]), round(road[0] * 2) * 100
+    elif road:
+        minutes, fare = math.ceil(60 + road[0] * 0.46), round(road[0] * 1.3) * 100
+    elif car:  # 타고 내리는 20분에, 1km마다 1분과 기름값·통행료 260원
+        minutes, fare = math.ceil(20 + km), round(km * 2.6) * 100
+    else:  # 역까지 가고 기다리는 1시간에, 1km마다 0.6분과 170원
+        minutes, fare = math.ceil(60 + km * 0.6), round(km * 1.7) * 100
+    return {"name": name, "minutes": minutes, "fare": fare, "km": round(km, 1), "road": road and [round(n, 1) for n in road]}
+
+
+def reachable(city: str, origin: dict | None, center: dict | None) -> bool:
+    """오가는 이동을 계산할 수 있는지. 위치를 모르거나 너무 멀면 계산하지 않는다."""
+    return bool(origin and center) and city not in FICTIONAL and distance_km(origin, center) <= MAX_TRANSFER_KM
+
+
+def transfer(city: str, origin: dict | None, center: dict | None, transport: str | None = None) -> dict | None:
+    """출발지에서 여행지까지 오가는 이동. 계산할 수 없으면 None."""
+    if not reachable(city, origin, center):
+        return None
+    return transfer_by(origin.get("name", "내 위치"), distance_km(origin, center), transport, roads.between(origin, center))
+
+
+def transfer_cost(constraints: dict) -> int:
+    """일행 전체의 왕복 교통비."""
+    way = constraints.get("transfer")
+    return way["fare"] * 2 * (cars(constraints) if by_car(constraints) else constraints["party_size"]) if way else 0
+
+
+def day_window(constraints: dict, day: int) -> tuple[int, int]:
+    """여행지에서 쓸 수 있는 시간(분). 첫날은 start_time에 나서고 마지막 날은 end_time까지 돌아온다."""
+    away = (constraints.get("transfer") or {"minutes": 0})["minutes"]
+    return (_minutes(constraints["start_time"]) + (away if day == 1 else 0),
+            _minutes(constraints["end_time"]) - (away if day == constraints["days"] else 0))
+
+
+def meal_slots(constraints: dict, day: int) -> tuple[int, ...]:
+    """그날 여행지에서 먹을 끼니. 오가는 동안 지나가는 끼니는 넣지 않는다."""
+    start, end = day_window(constraints, day)
+    moving = constraints.get("transfer") and day in (1, constraints["days"])
+    lunch = not moving or (start <= LUNCH_FROM + 120 and end >= LUNCH_FROM + 60)
+    dinner = end >= DINNER_FROM + 60 and (not moving or start <= DINNER_FROM + 90)
+    return (*([LUNCH_FROM] if lunch else []), *([DINNER_FROM] if dinner else []))
 
 
 def group_poi(places: list[dict], days: int) -> list[list[dict]]:
@@ -370,7 +503,7 @@ def schedule(pool: list[dict], constraints: dict, excluded: list[str]) -> list[d
     # 점심에 저녁 식당을 아끼는 방식과 아끼지 않는 방식 중, 끼니를 더 채우고 덜 돌아가는 쪽
     best = min((_plan(usable, constraints, preferred, keep, {}) for keep in (False, True)), key=worse)
     slots = [(day, slot) for day in range(1, constraints["days"] + 1)
-             for slot in ((LUNCH_FROM, DINNER_FROM) if _wants_dinner(constraints) else (LUNCH_FROM,))]
+             for slot in meal_slots(constraints, day)]
     fixed = {}
     while -worse(best)[0] < min(len(slots), len(meals)):
         # 끼니가 모자라면, 쓰지 않은 식당을 어느 날 점심이나 저녁에 먼저 넣어 보고 다시 짠다
@@ -397,16 +530,19 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
           groups: list[list[dict]] | None = None) -> list[dict]:
     """fixed: {(일차, 점심·저녁 시각): 그때 갈 식당 ID}
     groups: 날마다 갈 곳을 순서대로 정해 둔 것. 완성된 일정을 고칠 때 쓴다. 없으면 가까운 곳끼리 묶는다"""
-    days, party = constraints["days"], constraints["party_size"]
+    days, party, car = constraints["days"], constraints["party_size"], by_car(constraints)
+    heads = cars(constraints) if car else party  # 이동 비용을 곱할 수
+    inside = constraints.get("inside_meals", [])  # 관광지나 체험 장소 안에서 먹기로 한 끼니
+    prices = [p["price_krw"] for p in usable if p["domain"] == "restaurants"]
+    snack = round(median(prices) / 100) * 100 if prices else 0
     # 관광과 체험을 번갈아 채우고, 꼭 갈 곳을 맨 앞에 둔다
     lanes = [[p for p in usable if p["domain"] == d] for d in SIGHTS]
     mixed = [lane[i] for i in range(max(map(len, lanes))) for lane in lanes if i < len(lane)]
     wished, musts = wish_picks(mixed, constraints), must_ids(usable, constraints)
     mixed.sort(key=lambda p: (p["id"] not in musts, p["id"] not in wished))
-    sights = mixed[: days * SIGHTS_PER_DAY]
+    sights = mixed[: days * sights_per_day(constraints)]
     meals = [p for p in usable if p["domain"] == "restaurants"]
     usable = sorted(usable, key=lambda p: p["id"] not in musts)
-    dinner_wanted = _wants_dinner(constraints)
     hotel = next((p for p in usable if p["domain"] == "hotels"), None) if days > 1 else None
     opening = opening_hours()
     first_day = date.fromisoformat(constraints["start_date"])
@@ -414,11 +550,16 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
 
     for index, group in enumerate(group_poi(sights, days) if groups is None else groups):
         day, today = index + 1, (first_day + timedelta(days=index)).isoformat()
-        clock, here = _minutes(constraints["start_time"]), hotel
+        (clock, leave), here = day_window(constraints, day), hotel if day > 1 else None  # 첫날은 출발지에서 첫 장소로 바로 간다
+        here_ids = {p["id"] for p in group}
+        slots = [s for s in meal_slots(constraints, day) if not any(m["slot"] == s and m["place_id"] in here_ids for m in inside)]
+        dinner_wanted, lunch_done = DINNER_FROM in slots, LUNCH_FROM not in slots
+        hurried = constraints.get("transfer") and day in (1, days)
 
         def visit(place, not_before=0):
             nonlocal clock, here
-            minutes, fare = travel(here, place) if here else (0, 0)
+            minutes, fare = travel(here, place, car) if here else (0, 0)
+            eaten = sum(m["place_id"] == place["id"] for m in inside)
             opens = _minutes(opening[place["id"]]["open"])
             start = max(clock + minutes, opens, not_before)
             end = start + place["duration_min"]
@@ -426,10 +567,12 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
                 "day": day, "date": today, "place_id": place["id"], "name": place["name"],
                 "domain": place["domain"], "start": _hhmm(start), "end": _hhmm(end),
                 "lat": place["lat"], "lon": place["lon"],
-                "cost": place["price_krw"] * party, "travel_min": minutes,
-                "travel_cost": fare * party, "source_url": place.get("source_url", ""),
+                "cost": (place["price_krw"] + snack * eaten) * party, "travel_min": minutes,
+                "travel_cost": fare * heads, "source_url": place.get("source_url", ""),
                 "location_estimated": place.get("location_estimated", False),
-                "price_estimated": place.get("price_estimated", False),
+                "price_estimated": place.get("price_estimated", False) or eaten > 0,
+                **({"meals_inside": eaten} if eaten else {}),
+                **{k: place[k] for k in ("rating", "rating_count", "rating_url") if place.get(k)},
             })
             clock, here = end, place
 
@@ -439,7 +582,7 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
 
             def is_open(p):
                 rule = opening[p["id"]]
-                arrive = clock + (travel(here, p)[0] if here else 0)
+                arrive = clock + (travel(here, p, car)[0] if here else 0)
                 start = max(arrive, _minutes(rule["open"]), not_before)
                 if party < rule.get("min_party", 1) or _in_break(rule, start, start + p["duration_min"]):
                     return False
@@ -457,7 +600,7 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
                 return _minutes(opening[p["id"]]["close"]) >= DINNER_FROM + p["duration_min"]
 
             def extra_minutes(p):
-                return ((travel(anchor, p)[0] if anchor else 0) + (travel(p, then)[0] if then else 0)
+                return ((travel(anchor, p, car)[0] if anchor else 0) + (travel(p, then, car)[0] if then else 0)
                         + (0 if p["id"] in preferred else PICK_WORTH_MIN))
 
             best = min(available, key=lambda p: (
@@ -467,15 +610,14 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
             return best
 
         def fits(place):
-            """그날 열려 있고, 저녁 먹을 시간을 남기고 끝낼 수 있는가."""
+            """그날 열려 있고, 남은 끼니를 먹을 시간을 남기고 끝낼 수 있는가."""
             rule = opening[place["id"]]
-            arrive = clock + (travel(here, place)[0] if here else 0)
+            arrive = clock + (travel(here, place, car)[0] if here else 0)
             end = max(arrive, _minutes(rule["open"])) + place["duration_min"]
-            latest = _minutes(constraints["end_time"]) - (90 if dinner_wanted else 0)
+            latest = leave - (90 if dinner_wanted else 0) - (90 if hurried and not lunch_done else 0)
             return (date.fromisoformat(today).weekday() not in rule["closed_weekdays"]
                     and end <= min(_minutes(rule["close"]), latest))
 
-        lunch_done = False
         for place in _nearest_order(group, hotel) if groups is None else group:
             if place["id"] not in musts and not fits(place):
                 continue
@@ -489,32 +631,59 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
         if dinner_wanted and (meal := take_meal(DINNER_FROM, hotel if day < days else None)):
             visit(meal, DINNER_FROM)
         if hotel and day < days:
-            minutes, fare = travel(here, hotel) if here else (0, 0)
-            rooms = math.ceil(party / hotel["capacity"])
-            friday_or_saturday = date.fromisoformat(today).weekday() in (4, 5)
-            rate = hotel["weekend_price_krw" if friday_or_saturday else "price_krw"]
+            minutes, fare = travel(here, hotel, car) if here else (0, 0)
             arrive = _hhmm(clock + minutes)
             items.append({
                 "day": day, "date": today, "place_id": hotel["id"], "name": hotel["name"],
                 "domain": "hotels", "start": arrive, "end": arrive,
                 "lat": hotel["lat"], "lon": hotel["lon"],
-                "cost": rate * rooms, "travel_min": minutes,
-                "travel_cost": fare * party, "source_url": hotel.get("source_url", ""),
+                "cost": night_cost(hotel, today, party), "travel_min": minutes,
+                "travel_cost": fare * heads, "source_url": hotel.get("source_url", ""),
                 "location_estimated": hotel.get("location_estimated", False), "price_estimated": False,
+                **{k: hotel[k] for k in ("stars", "rating", "rating_count", "rating_url") if hotel.get(k)},
             })
     return items
+
+
+def night_cost(hotel: dict, day: str, party: int) -> int:
+    """일행 전체의 하룻밤 값. 금요일과 토요일은 주말 요금이다."""
+    weekend = date.fromisoformat(day).weekday() in (4, 5)
+    return hotel["weekend_price_krw" if weekend else "price_krw"] * math.ceil(party / hotel["capacity"])
 
 
 def _in_break(rule: dict, start: int, end: int) -> bool:
     return any(start < _minutes(b) and end > _minutes(a) for a, b in rule.get("breaks", []))
 
 
-def _wants_dinner(constraints) -> bool:
-    return _minutes(constraints["end_time"]) >= DINNER_FROM + 60
+def odd_meals(items: list[dict]) -> list[dict]:
+    """영업시간에는 맞지만 먹기 이상한 끼니: 오후 3시가 넘은 점심, 앞 끼니와 두 시간 반도 떨어지지 않은 저녁."""
+    found = []
+    for day in sorted({i["day"] for i in items}):
+        meals = [i for i in items if i["day"] == day and i["domain"] == "restaurants"]
+        if len(meals) > 1 and _minutes(meals[0]["start"]) > LATE_LUNCH:
+            found.append({**meals[0], "why": f'{day}일차 점심이 {meals[0]["start"]}로 너무 늦습니다'})
+        elif len(meals) > 1 and _minutes(meals[1]["start"]) - _minutes(meals[0]["end"]) < 150:
+            found.append({**meals[1], "why": f"{day}일차 점심과 저녁이 너무 붙어 있습니다"})
+    return found
+
+
+def idle_times(items: list[dict]) -> list[dict]:
+    """아무 데도 가지 않고 오래 비는 시간."""
+    found = []
+    for a, b in zip(items, items[1:]):
+        if a["day"] == b["day"] and _minutes(b["start"]) - b["travel_min"] - _minutes(a["end"]) > LONG_IDLE:
+            found.append({**b, "why": f'{a["day"]}일차 {a["end"]}부터 {b["start"]}까지 할 일 없이 비어 있습니다'})
+    return found
 
 
 def sum_cost(items: list[dict]) -> int:
+    """여행지에서 쓰는 돈."""
     return sum(i["cost"] + i["travel_cost"] for i in items)
+
+
+def trip_cost(items: list[dict], constraints: dict) -> int:
+    """여행 전체 비용. 여행지에서 쓰는 돈에 왕복 교통비를 더한다."""
+    return sum_cost(items) + transfer_cost(constraints)
 
 
 def validate_hours(items: list[dict]) -> list[dict]:
@@ -536,6 +705,10 @@ def validate_hours(items: list[dict]) -> list[dict]:
 
 
 def validate_plan(items: list[dict], constraints: dict) -> list[dict]:
+    start, leave = day_window(constraints, 1)
+    if constraints.get("transfer") and constraints["days"] == 1 and leave - start < MIN_VISIT_MIN:
+        return [{"type": "transfer", "place_id": None,
+                 "detail": f'오가는 데만 약 {2 * constraints["transfer"]["minutes"]}분이 걸려 당일로 다녀올 수 없습니다'}]
     if not any(i["domain"] in SIGHTS for i in items):
         return [{"type": "empty", "place_id": None, "detail": "방문할 수 있는 장소가 없습니다"}]
     found = validate_hours(items)
@@ -549,20 +722,21 @@ def validate_plan(items: list[dict], constraints: dict) -> list[dict]:
     nights = sum(i["domain"] == "hotels" for i in items)
     if nights < constraints["days"] - 1:
         found.append({"type": "lodging", "place_id": None, "detail": "묵을 숙소를 찾지 못했습니다"})
-    needed = MEALS_PER_DAY if _wants_dinner(constraints) else 1
     for day in range(1, constraints["days"] + 1):
-        meals = sum(i["day"] == day and i["domain"] == "restaurants" for i in items)
-        if meals < needed:
+        meals = sum(i["domain"] == "restaurants" or i.get("meals_inside", 0) for i in items if i["day"] == day)
+        if meals < len(meal_slots(constraints, day)):
             found.append({"type": "meal", "place_id": None,
                           "detail": f"{day}일차에 식사할 곳이 부족합니다"})
     for item in items:
-        if item["domain"] != "hotels" and item["end"] > constraints["end_time"]:
+        leave = _hhmm(max(0, day_window(constraints, item["day"])[1]))
+        if item["domain"] != "hotels" and item["end"] > leave:
             found.append({"type": "time", "place_id": item["place_id"],
-                          "detail": f'{item["day"]}일차가 {constraints["end_time"]}를 넘김'})
-    total = sum_cost(items)
+                          "detail": f'{item["day"]}일차가 {leave}를 넘김'})
+    total, moving = trip_cost(items, constraints), transfer_cost(constraints)
     if total > constraints["budget_krw"]:
         found.append({"type": "budget", "place_id": None,
-                      "detail": f'예상 {total:,}원 > 예산 {constraints["budget_krw"]:,}원'})
+                      "detail": f'예상 {total:,}원 > 예산 {constraints["budget_krw"]:,}원'
+                                + (f" (왕복 교통비 {moving:,}원 포함)" if moving else "")})
     return found
 
 
@@ -590,7 +764,7 @@ def exclusions(violations, items, pool, constraints, excluded) -> list[str]:
     # 하나씩 빼고 다시 계산해, 예산 안에 들어올 때까지 반복한다
     planned = schedule(pool, constraints, sorted(out))
     wished = wish_picks(pool, constraints)  # 사용자가 원한 곳은 다른 곳을 다 빼 본 뒤에 뺀다
-    while sum_cost(planned) > constraints["budget_krw"]:
+    while trip_cost(planned, constraints) > constraints["budget_krw"]:
         paid = sorted({i["place_id"] for i in planned if by_id[i["place_id"]]["price_krw"]},
                       key=lambda i: (i in wished, -by_id[i]["price_krw"], i))
         for place_id in paid:

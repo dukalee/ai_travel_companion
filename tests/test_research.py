@@ -45,14 +45,15 @@ def test_known_city_is_not_researched():
     for city in ("가온시", "이천"):
         llm = FakeLLM({**FULL, "destination": city, "budget_krw": 1000000})
         run(llm)
-        assert "Research" not in llm.calls
+        assert llm.calls.count("Research") == (city == "이천")  # 음식을 맡겼으므로 평점만 찾는다
+        assert not llm.jobs or llm.jobs[0]["rated"]
 
 
 def test_unknown_named_place_in_known_city_is_looked_up():
     llm = FakeLLM({**FULL, "destination": "이천", "budget_krw": 1000000, "must_visit": ["새로운 체험관"]},
                   research=lambda job: [place(n, "activities", lat=37.27, lon=127.43) for n in job["names"]])
     _, result = run(llm)
-    assert llm.calls.count("Research") == 1
+    assert llm.calls.count("Research") == 2  # 새 장소, 식당 평점
     assert "새로운 체험관" in {i["name"] for i in result["itinerary"]}
 
 

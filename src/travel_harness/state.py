@@ -7,8 +7,10 @@ def merge_dict(a: dict, b: dict) -> dict:
 
 class TravelState(TypedDict, total=False):
     request: str
+    origin: dict | None  # 출발지 {lat, lon, name}. 브라우저가 준 내 위치는 name이 없고 LLM에 보내지 않는다
     constraints: dict
     missing: list[str]
+    confirmed: bool  # 모은 조건을 요약해 보여 주고 이대로 짜도 된다는 답을 받았는가
     question: str  # 대화 에이전트가 쓴, 사용자에게 보낼 말
     clarify_count: int
     api_report: dict  # 무료 API 결과 {kept, dropped, note}
@@ -20,6 +22,9 @@ class TravelState(TypedDict, total=False):
     candidates: Annotated[dict, merge_dict]  # 병렬 쓰기: {domain: [place]}
     pool: list[dict]
     excluded_ids: list[str]
+    route: dict | None  # 플래너가 정한 구조 {hotel, days, note}. None이면 코드가 구조까지 정한다
+    plan_round: int
+    draft: dict | None  # 제약은 지켰지만 아쉬운 점이 있는 플래너의 안. 다시 짠 안이 더 나쁘면 이것을 쓴다
     itinerary: list[dict]
     cost_sum: int
     unmet_wishes: list[str]  # 하고 싶은 것, 먹고 싶은 것 중 일정에 넣지 못한 것

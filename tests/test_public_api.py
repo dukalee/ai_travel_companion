@@ -56,8 +56,8 @@ def test_free_api_is_enough_so_web_search_is_not_used(portal):
     fake, llm = portal(), FakeLLM(TRIP, research=good_research)
     _, result = run(llm)
     assert result["violations"] == [], result["response"]
-    assert "Research" not in llm.calls
-    assert {i["source_url"] for i in result["itinerary"]} == {api.TOUR_PAGE}
+    assert [j["domain"] for j in llm.jobs] == ["restaurants"] and llm.jobs[0]["rated"]  # 공공 API에는 평점이 없다
+    assert {i["source_url"] for i in result["itinerary"] if i["domain"] != "restaurants"} == {api.TOUR_PAGE}
     assert fake.calls[0][1]["serviceKey"] == "test+key"  # 인코딩된 키를 두 번 인코딩하지 않는다
 
 

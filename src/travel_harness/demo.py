@@ -4,7 +4,7 @@ import time
 
 from langchain_core.messages import AIMessage
 
-from .schemas import (Change, EditNote, ExtractedConstraints, NewConditions, Note, Pick, Picks, PlanEdit,
+from .schemas import (Change, DayRoute, EditNote, ExtractedConstraints, NewConditions, Note, Pick, Picks, PlanEdit, Route,
                       Writeup)
 
 
@@ -21,7 +21,10 @@ class _Structured:
             return ExtractedConstraints(
                 destination="가온시", start_date="2027-01-09", days=2, budget_krw=200000,
                 party_size=1, start_time=None, end_time=None, preferences=[],
-                must_visit=[], want_to_do=[], want_to_eat=[], destination_lat=None, destination_lon=None)
+                must_visit=[], want_to_do=[], want_to_eat=[], destination_lat=None, destination_lon=None,
+                origin="데모 출발지", origin_lat=None, origin_lon=None, companions=[], transport="transit", purpose=None,
+                pace="normal", avoid=[], meal_requests=[], want_to_stay=[], stay_kind=None, stay_min_stars=None, stay_area=None,
+                stay_area_lat=None, stay_area_lon=None, confirmed=False)
         data = json.loads(messages[-1][1])
         if self.schema is PlanEdit:  # 무슨 말을 해도 하루를 느긋하게 바꾸자고 한다
             relax = Change(kind="relax", place_id=None, day=None, part=None, domain=None, goal=None, want=None,
@@ -31,8 +34,13 @@ class _Structured:
         if self.schema is EditNote:
             return EditNote(message="데모: 가장 바쁜 날에서 한 곳을 덜 가 봤어요.",
                             notes=[Note(place_id=i["place_id"], reason="데모") for i in data["added"]])
+        if self.schema is Route:  # 추천 순서대로 하루에 두 곳씩
+            kind = lambda *ds: [p["id"] for p in data["places"] if p["domain"] in ds]
+            sights = kind("attractions", "activities")
+            return Route(hotel=next(iter(kind("hotels")), None), note="데모: 추천 순서대로 하루에 두 곳씩 넣었습니다.",
+                         days=[DayRoute(day=d["day"], sights=sights[2 * n: 2 * n + 2], lunch=None, dinner=None) for n, d in enumerate(data["days"])])
         if self.schema is Picks:
-            return Picks(picks=[Pick(id=c["id"], reason="데모") for c in data["candidates"]])
+            return Picks(picks=[Pick(id=c["id"], reason="데모", matches=[]) for c in data["candidates"]], rejected=[])
         return Writeup(notes=[Note(place_id=i["place_id"], reason="데모") for i in data["itinerary"]])
 
 

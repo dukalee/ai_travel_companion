@@ -24,15 +24,15 @@ class Web:
         return good_research(job) + found  # 맨 뒤에 둬도 앞으로 와야 한다
 
 
-def test_both_wishes_are_asked_after_the_other_conditions():
-    empty = {**FULL, "budget_krw": None, "want_to_do": None, "want_to_eat": None}
-    llm = FakeLLM(empty, {**empty, "budget_krw": 200000}, {**FULL, "want_to_eat": None}, FULL)
+def test_wishes_are_asked_with_the_other_conditions():
+    empty = {**FULL, "pace": None, "budget_krw": None, "want_to_do": None, "want_to_eat": None}
+    llm = FakeLLM(empty, {**empty, "want_to_do": []}, {**FULL, "budget_krw": None}, FULL)
     graph, result = run(llm)
-    for answer in ["20만원", "딱히 없어", "아무거나"]:
+    for answer in ["딱히 없어", "아무거나", "20만원"]:
         assert "__interrupt__" in result
         result = graph.invoke(Command(resume=answer), run_config("t"))
-    assert [a["ask"] for a in llm.asked] == ["전체 예산(원)", "하고 싶은 것", "먹고 싶은 것"]
-    assert llm.asked[2]["known"]["하고 싶은 것"] == "없음(추천에 맡김)"
+    assert [a["ask"].split("(")[0] for a in llm.asked] == ["여행의 목적", "식사 취향", "일행 전체 예산"]
+    assert "없음(추천에 맡김)" in llm.asked[2]["known"].values()
     assert "__interrupt__" not in result and result["violations"] == []
 
 
@@ -59,8 +59,8 @@ def test_sightseeing_wish_may_be_an_attraction():
 
 def saved_city():
     kept = tools.verify_research("부산", {d: {"sources": [SOURCE], "places": good_research({"domain": d, "count": n})}
-                                         for d, n in [("attractions", 6), ("restaurants", 6), ("hotels", 2), ("activities", 2)]})["kept"]
-    tools.save_research("부산", kept, {"attractions": 6, "restaurants": 6, "hotels": 2, "activities": 2})
+                                         for d, n in [("attractions", 6), ("restaurants", 6), ("hotels", 3), ("activities", 2)]})["kept"]
+    tools.save_research("부산", kept, {"attractions": 6, "restaurants": 6, "hotels": 3, "ratings": 4, "activities": 2})
 
 
 def test_saved_city_is_researched_only_for_the_new_wish_and_only_once():

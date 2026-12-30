@@ -1,25 +1,26 @@
-"""무료 API. 웹 검색보다 먼저 쓴다. 키가 없거나 실패하면 건너뛰고 웹 검색이 이어받는다.
+"""무료 공공 API.
 
-TOUR_API_KEY        공공데이터포털 일반 인증키. 관광공사(장소)와 행정안전부(식당 폐업 여부)에 함께 쓴다
-KAKAO_REST_API_KEY  카카오 로컬. 결과를 저장하면 안 되므로 이번 요청의 State에만 둔다
+TOUR_API_KEY  공공데이터포털 일반 인증키. 관광공사(장소)와 행정안전부(식당 폐업 여부)에 함께 쓴다.
+              두 API를 포털에서 각각 활용 신청해야 한다
 
 키를 넣은 뒤 확인: python -m travel_harness.public_api 부산
 """
 import json
 import os
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from statistics import median
 from urllib.parse import unquote, urlencode
 
-from . import tools
+from . import open_data, tools
 
 TOUR = "https://apis.data.go.kr/B551011/KorService2"
 TOUR_PAGE = "https://www.data.go.kr/data/15101578/openapi.do"  # 장소의 출처로 남긴다
 LICENCE = "https://apis.data.go.kr/1741000/general_restaurants_v2/info_v2"
-KAKAO = "https://dapi.kakao.com/v2/local/search/keyword.json"
 TYPES = {"attractions": (12, 14), "restaurants": (39,), "hotels": (32,), "activities": (28,)}
 DOMAIN_OF = {str(t): d for d, types in TYPES.items() for t in types}
 STAY_MIN = {12: 90, 14: 90, 28: 120, 32: 0, 39: 60}  # API에 없는 값. 유형별로 정한 체류 시간
@@ -27,7 +28,20 @@ HOURS = {12: "usetime", 14: "usetimeculture", 28: "usetimeleports", 39: "opentim
 REST = {12: "restdate", 14: "restdateculture", 28: "restdateleports", 39: "restdatefood"}
 FEE = {14: "usefee", 28: "usefeeleports"}
 RADIUS_M = 20000
-WORKERS = 8
+WORKERS = 6
+GAP = 0.06  # 호출 사이의 간격(초). 공공데이터포털은 초당 호출 수를 제한한다
+TRIES = 3
+LISTED = 300
+HOTELS_SEEN = 30  # 요금을 적어 둔 숙소가 넷에 하나쯤이라 넉넉히 본다
+# 관광공사 분류(lclsSystm)의 앞부분 → 태그. 긴 것이 먼저 맞는다
+CLASS_TAGS = {"FD01": ["korean", "food"], "FD0201": ["chinese", "food"], "FD0202": ["japanese", "food"], "FD0203": ["western", "food"],
+              "FD0304": ["snack", "food"], "FD": ["food"], "FD05": ["cafe"], "NA": ["nature", "view", "walk"], "HS": ["history"], "VE07": ["museum", "art"],
+              "VE03": ["walk"], "VE01": ["view"], "SH06": ["market", "food"], "EX02": ["craft"], "EX0501": ["spa"], "EX0505": ["spa"], "LS02": ["boat"]}
+CLASS_STAY = {"AC01": "hotel", "AC02": "resort", "AC0302": "hanok", "AC03": "pension", "AC04": "motel", "AC05": "camping", "AC06": "guesthouse"}
+NOT_A_MEAL = ("FD0301", "FD0305", "FD04", "FD05", "A05020900")  # 빵집, 이동음식, 술집, 카페
+
+
+_turn, _next = threading.Lock(), [0.0]
 
 
 class ApiError(Exception):
@@ -38,19 +52,22 @@ def has_tour() -> bool:
     return bool(os.environ.get("TOUR_API_KEY"))
 
 
-def has_kakao() -> bool:
-    return bool(os.environ.get("KAKAO_REST_API_KEY"))
-
-
-def _get(url: str, params: dict, headers: dict | None = None) -> dict:
-    request = urllib.request.Request(f"{url}?{urlencode(params)}", headers=headers or {})
-    try:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            body = response.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as exc:
-        raise ApiError(f"HTTP {exc.code}") from None
-    except OSError as exc:
-        raise ApiError(type(exc).__name__) from None
+def _get(url: str, params: dict) -> dict:
+    for left in reversed(range(TRIES)):
+        with _turn:
+            time.sleep(max(0, _next[0] - time.monotonic()))
+            _next[0] = time.monotonic() + GAP
+        try:
+            with urllib.request.urlopen(f"{url}?{urlencode(params)}", timeout=8) as response:
+                body = response.read().decode("utf-8", "replace")
+            break
+        except urllib.error.HTTPError as exc:
+            # 초당 제한에 걸렸을 때만 잠시 쉬었다가 다시 부른다. 하루 한도를 다 썼으면 다시 불러도 소용없다
+            if exc.code != 429 or not left or b"PER_SECOND" not in exc.read():
+                raise ApiError(f"HTTP {exc.code}") from None
+            time.sleep(1.1)
+        except OSError as exc:
+            raise ApiError(type(exc).__name__) from None
     try:
         return json.loads(body)
     except ValueError:  # 공공데이터포털은 키 오류와 한도 초과를 XML로 알린다
@@ -113,9 +130,14 @@ def _amounts(text) -> list[int]:
     return [n for n in found if n >= 100]
 
 
+FEE_NAMES = re.compile(r"입\s*장\s*료|관람료|(?<!시설)(?<!시설 )이용\s*(?:요금|료)|체험료")
+NOT_ENTRY = re.compile(r"주차|유람선|보트|야영|캠핑|대여|숙박|평상|촬영|대관")
+
+
 def read_fee(text) -> int | None:
-    """어른 요금. '무료'만 있으면 0, 읽지 못하면 None."""
-    text = _plain(text)
+    """어른 요금. '무료'만 있으면 0, 읽지 못하면 None. 주차나 유람선처럼 입장료가 아닌 줄은 뺀다."""
+    lines = re.split(r"<br\s*/?>|\n|※|■|●|(?<!\S)-\s", str(text or ""))
+    text = " ".join(_plain(line) for line in lines if not NOT_ENTRY.search(line))
     adult = re.search(r"(?:어른|성인|대인|일반)[^\d원]{0,12}([\d,]{3,}\s*원)", text)
     amounts = _amounts(adult[1]) if adult else _amounts(text)
     if amounts:
@@ -128,34 +150,80 @@ def _number(value) -> int:
     return int(digits) if digits else 0
 
 
+def _short(text, limit: int) -> str:
+    text = " ".join(_plain(text).split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def _class(row: dict) -> str:
+    return row.get("lclsSystm3") or row.get("cat3") or ""
+
+
+def _by_class(table: dict, code: str, default=None):
+    return next((table[k] for k in sorted(table, key=len, reverse=True) if code.startswith(k)), default)
+
+
+def _domain(row: dict) -> str:
+    """체험과 레포츠는 관광지 유형으로 올라와 있어도 체험으로 본다."""
+    domain = DOMAIN_OF[str(row["contenttypeid"])]
+    return "activities" if domain == "attractions" and _class(row).startswith(("EX", "LS")) else domain
+
+
+def _core(wish: str) -> str:
+    """'패러글라이딩 체험'은 '패러글라이딩'으로 찾는다."""
+    return re.sub(r"\s+체험$", "", wish.strip())
+
+
+def _fits(wishes, said: str) -> list[str]:
+    return [w for w in wishes if _core(w).replace(" ", "") in said.replace(" ", "")]
+
+
+def _homepage(text) -> str | None:
+    found = re.search(r"""https?://[^\s"'<>]+""", str(text or ""))
+    return found[0] if found else None
+
+
 # ---------- 관광공사 ----------
-def _detail(row: dict, domain: str) -> dict:
+def _detail(row: dict, domain: str, city: str = "", wishes=()) -> dict:
     """목록의 한 곳을 조사 결과와 같은 모양으로 바꾼다. 모르는 값은 None으로 둔다."""
     kind = int(row["contenttypeid"])
     ids = {"contentId": row["contentid"], "contentTypeId": kind}
-    intro = (_tour("detailIntro2", **ids) or [{}])[0]
-    place = {"name": _plain(row["title"]).strip(), "domain": domain, "lat": float(row["mapy"]), "lon": float(row["mapx"]),
+    code, name = _class(row), _plain(row["title"]).strip()
+    stars, rooms = None, []
+    if domain == "hotels":
+        stars = open_data.stars(city, name)
+        rooms = [r for r in _tour("detailInfo2", **ids, numOfRows=50) if _number(r.get("roomoffseasonminfee1"))]
+    # 요금도 성급도 모르는 숙소는 쓸 일이 드물어 소개까지 부르지 않는다
+    common = (_tour("detailCommon2", contentId=row["contentid"]) or [{}])[0] if domain != "hotels" or rooms or stars else {}
+    place = {"name": name, "domain": domain, "lat": float(row["mapy"]), "lon": float(row["mapx"]),
              "location_estimated": False, "price_krw": None, "weekend_price_krw": None, "capacity": None,
              "duration_min": STAY_MIN[kind], "open": None, "close": None, "breaks": [], "closed_weekdays": [],
-             "tags": [], "matches": [], "permanently_closed": False, "source_url": TOUR_PAGE}
+             "tags": _by_class(CLASS_TAGS, code, []), "matches": [], "permanently_closed": False, "source_url": TOUR_PAGE,
+             "content_id": str(row["contentid"]), "address": row.get("addr1") or "", "image": re.sub(r"^http:", "https:", row.get("firstimage") or "") or None, "homepage": _homepage(common.get("homepage")), "summary": _short(common.get("overview"), 160)}
+    said = f'{name} {place["summary"]}'
     if domain == "hotels":
-        rooms = [r for r in _tour("detailInfo2", **ids, numOfRows=50) if _number(r.get("roomoffseasonminfee1"))]
         if rooms:
             room = min(rooms, key=lambda r: _number(r["roomoffseasonminfee1"]))
             place.update(price_krw=_number(room["roomoffseasonminfee1"]), capacity=_number(room.get("roombasecount")) or 2,
                          weekend_price_krw=_number(room.get("roomoffseasonminfee2")) or None)
+        place.update(stay_kind=_by_class(CLASS_STAY, code), stars=stars)
+        place["matches"] = _fits(wishes, said)
         return place
+    intro = (_tour("detailIntro2", **ids) or [{}])[0]
     place["open"], place["close"], place["breaks"] = read_hours(intro.get(HOURS[kind]))
     place["closed_weekdays"] = read_closed(intro.get(REST[kind]))
     if domain == "restaurants":
-        prices = _amounts(f'{intro.get("firstmenu", "")} {intro.get("treatmenu", "")}')
+        place["menu"] = _short(f'{intro.get("firstmenu") or ""} / {intro.get("treatmenu") or ""}'.strip(" /"), 120)
+        prices = _amounts(place["menu"]) or [m["price_krw"] for m in open_data.menu(city, name)]
         place["price_krw"] = round(median(prices)) if prices else None
+        place["matches"] = _fits(wishes, f'{said} {place["menu"]}')
         return place
+    place["matches"] = _fits(wishes, said)
     place["price_krw"] = read_fee(intro.get(FEE.get(kind, "")))
     if place["price_krw"] is None:
         rows = _tour("detailInfo2", **ids, numOfRows=50)
-        place["price_krw"] = read_fee(" ".join(_plain(r.get("infotext")) for r in rows
-                                               if re.search(r"입\s*장\s*료|관람료|이용\s*(?:요금|료)|체험료", _plain(r.get("infoname")))))
+        place["price_krw"] = read_fee("\n".join(str(r.get("infotext")) for r in rows
+                                               if re.search(FEE_NAMES, _plain(r.get("infoname")))))
     return place
 
 
@@ -168,19 +236,29 @@ def _listed(city: str, center: dict | None, job: dict) -> list[dict]:
     wished, rows = [], []
     for wish in job.get("wishes", []):  # 전국에서 이름으로 찾은 뒤 이 지역 것만 남긴다
         for kind in TYPES["restaurants"] if job["domain"] == "restaurants" else TYPES["activities"] + TYPES["attractions"]:
-            near = [r for r in _tour("searchKeyword2", keyword=wish, contentTypeId=kind, numOfRows=100) if center and r.get("mapx")
+            near = [r for r in _tour("searchKeyword2", keyword=_core(wish), contentTypeId=kind, numOfRows=100) if center and r.get("mapx")
                     and tools.distance_km({"lat": float(r["mapy"]), "lon": float(r["mapx"])}, center) <= RADIUS_M / 1000]
             wished += near[:3]
-    for kind in TYPES[job["domain"]]:
+    # 체험은 관광지 유형에도 올라와 있다
+    for kind in TYPES[job["domain"]] + (TYPES["attractions"] if job["domain"] == "activities" else ()):
         if center:
             rows += _tour("locationBasedList2", mapX=center["lon"], mapY=center["lat"], radius=RADIUS_M,
-                          arrange="E", contentTypeId=kind, numOfRows=100)
+                          arrange="E", contentTypeId=kind, numOfRows=LISTED)
         else:
-            rows += _tour("searchKeyword2", keyword=city, contentTypeId=kind, numOfRows=100)
-    have = [n.replace(" ", "") for n in job["exclude"]]
+            rows += _tour("searchKeyword2", keyword=city, contentTypeId=kind, numOfRows=LISTED)
+    rows = [r for r in rows if str(r.get("contenttypeid")) in DOMAIN_OF and _domain(r) == job["domain"] and not _class(r).startswith(NOT_A_MEAL)]
+    have = [n.replace(" ", "") for n in [*job["exclude"], *job.get("skip", [])]]
     rows = [r for r in rows if _plain(r["title"]).replace(" ", "") not in have]
-    # 하나씩 상세를 불러야 하므로 대표 사진이 있는 곳부터, 필요한 수의 두 배까지만 본다
-    rows = wished + sorted(rows, key=lambda r: not r.get("firstimage"))[: job["count"] * 2]
+    # 하나씩 상세를 불러야 하므로 필요한 만큼만 본다. 관광공사 번호는 먼저 등록된 대표적인 곳일수록 작다. 같은 종류가 몰리지 않게 둘씩만 앞에 둔다
+    rows.sort(key=lambda r: int(re.sub(r"\D", "", r["contentid"]) or 0))
+    seen, order = {}, {}
+    for r in rows:
+        code = _class(r)
+        seen[code] = seen.get(code, 0) + 1
+        order[r["contentid"]] = seen[code] > 2 and job["domain"] in tools.SIGHTS
+    rated = {r["contentid"] for r in rows if job["domain"] == "hotels" and open_data.stars(city, _plain(r["title"]))}
+    rows.sort(key=lambda r: (city not in r.get("addr1", city), r["contentid"] not in rated, not r.get("firstimage"), order[r["contentid"]]))
+    rows = wished + rows[: HOTELS_SEEN if job["domain"] == "hotels" else job["count"] * (4 if job["domain"] == "activities" else 2)]
     return list({r["contentid"]: r for r in rows if _plain(r["title"]).replace(" ", "") not in have}.values())
 
 
@@ -190,8 +268,15 @@ def tour_places(city: str, center: dict | None, jobs: list[dict]) -> dict:
     for job in jobs:
         try:
             rows = [r for r in _listed(city, center, job) if r.get("mapx") and r.get("mapy")]
+            failed = []
+
+            def look(row):
+                try:
+                    return _detail(row, _domain(row), city, job.get("wishes", []))
+                except ApiError as exc:  # 한 곳을 못 불러도 나머지는 쓴다
+                    failed.append(str(exc))
             with ThreadPoolExecutor(WORKERS) as pool:
-                places = list(pool.map(lambda r: _detail(r, DOMAIN_OF[str(r["contenttypeid"])]), rows))
+                places = list(pool.map(look, rows))
             results[job["domain"]] = {"places": places, "sources": [TOUR_PAGE], "error": ""}
         except (ApiError, KeyError, TypeError, ValueError) as exc:
             reason = str(exc) if isinstance(exc, ApiError) else f"응답 형식이 다름({type(exc).__name__})"
@@ -200,60 +285,82 @@ def tour_places(city: str, center: dict | None, jobs: list[dict]) -> dict:
 
 
 # ---------- 행정안전부 ----------
-def closed_restaurants(city: str, names: list[str]) -> tuple[list[str], str]:
-    """(인허가 기록이 모두 폐업인 식당, 조회 오류). 기록이 없거나 확인하지 못한 곳은 폐업으로 보지 않는다."""
+def closed_restaurants(city: str, places: list[dict]) -> tuple[list[str], str]:
+    """(인허가 기록이 모두 폐업인 식당, 조회 오류). 기록이 없거나 확인하지 못한 곳은 폐업으로 보지 않는다.
+    지자체 코드를 보내지 않으면 오류 없이 늘 0건이 온다."""
     errors = []
 
-    def is_closed(name):
+    def is_closed(place):
+        name, codes = place["name"], open_data.local_codes(city, place.get("address", ""))
+        if not codes:
+            errors.append("지자체를 알 수 없음")
         try:
-            rows = _rows(LICENCE, {"pageNo": 1, "numOfRows": 100, "returnType": "json",
-                                   "cond[BPLC_NM::LIKE]": name, "cond[ROAD_NM_ADDR::LIKE]": city})
+            rows = [r for code in codes for r in _rows(LICENCE, {"pageNo": 1, "numOfRows": 100, "returnType": "json",
+                                                                 "cond[OPN_ATMY_GRP_CD::EQ]": code, "cond[BPLC_NM::LIKE]": name})]
         except (ApiError, TypeError, AttributeError) as exc:
             errors.append(str(exc) if isinstance(exc, ApiError) else "응답 형식이 다름")
             return False
         same = [r for r in rows if re.sub(r"\W", "", str(r.get("BPLC_NM"))) == re.sub(r"\W", "", name)]
         return bool(same) and all(r.get("CLSBIZ_YMD") or "폐업" in str(r.get("SALS_STTS_NM")) for r in same)
-    if not has_tour() or not names:
+    if not has_tour() or not places:
         return [], ""
     with ThreadPoolExecutor(WORKERS) as pool:
-        closed = [name for name, gone in zip(names, pool.map(is_closed, names)) if gone]
+        closed = [p["name"] for p, gone in zip(places, pool.map(is_closed, places)) if gone]
     return closed, errors[0] if errors else ""
 
 
 def drop_closed(city: str, report: dict) -> dict:
-    closed, error = closed_restaurants(city, [p["name"] for p in report["kept"] if p["domain"] == "restaurants"])
+    closed, error = closed_restaurants(city, [p for p in report["kept"] if p["domain"] == "restaurants"])
     gone = [p for p in report["kept"] if p["domain"] == "restaurants" and p["name"] in closed]
     return {"kept": [p for p in report["kept"] if p not in gone],
             "dropped": report["dropped"] + [{"name": p["name"], "domain": p["domain"], "reason": "폐업 (행정안전부 인허가)"} for p in gone],
             "note": f"식당 폐업 확인 실패 ({error})" if error else ""}
 
 
-# ---------- 카카오 ----------
-def exact_locations(city: str, places: list[dict]) -> list[dict]:
-    """주소로 추정한 위치를 카카오의 실제 위치로 바꾼다. 카카오 정책에 따라 파일에는 저장하지 않는다."""
-    def look_up(place):
-        if not place.get("location_estimated"):
-            return place
-        try:
-            found = _get(KAKAO, {"query": f'{city} {place["name"]}', "size": 5},
-                         {"Authorization": f'KakaoAK {os.environ["KAKAO_REST_API_KEY"]}'})["documents"]
-            for doc in found:
-                at = {"lat": float(doc["y"]), "lon": float(doc["x"])}
-                if tools.is_named(doc["place_name"], place["name"]) and tools.distance_km(at, place) <= tools.MAX_KM_FROM_CENTER:
-                    return {**place, **at, "location_estimated": False}
-        except (ApiError, KeyError, TypeError, ValueError):
-            pass
-        return place
-    if not has_kakao():
-        return places
-    with ThreadPoolExecutor(WORKERS) as pool:
-        return list(pool.map(look_up, places))
+# ---------- 장소 하나 ----------
+def _found(city: str, place: dict) -> dict | None:
+    """이름이 같고 1km 안에 있는 관광공사 자료."""
+    if place.get("content_id"):
+        return next(iter(_tour("detailCommon2", contentId=place["content_id"])), None)
+    rows = [r for r in _tour("searchKeyword2", keyword=place["name"], numOfRows=20) if r.get("mapx") and tools.is_named(_plain(r["title"]), place["name"])
+            and tools.distance_km({"lat": float(r["mapy"]), "lon": float(r["mapx"])}, place) <= tools.SAME_PLACE_KM]
+    return next(iter(_tour("detailCommon2", contentId=rows[0]["contentid"])), None) if rows else None
+
+
+def about(city: str, place: dict) -> dict | None:
+    """장소 정보 팝업에 쓸 자료. 관광공사에 없는 곳이면 None."""
+    row = _found(city, place)
+    if not row:
+        return None
+    ids = {"contentId": row["contentid"], "contentTypeId": int(row["contenttypeid"])}
+    intro = (_tour("detailIntro2", **ids) or [{}])[0]
+    images = [i["originimgurl"] for i in _tour("detailImage2", contentId=row["contentid"], imageYN="Y", numOfRows=8) if i.get("originimgurl")]
+    images = [re.sub(r"^http:", "https:", i) for i in dict.fromkeys([*filter(None, [row.get("firstimage")]), *images])]
+    note = _short(next((intro[k] for k in ("usefee", "usefeeleports") if intro.get(k)), ""), 60)
+    items = []
+    if place["domain"] == "restaurants":
+        priced = open_data.menu(city, place["name"])
+        names = [_plain(n).strip(" -") for n in re.split(r"\s*/\s*|<br\s*/?>|\n|,\s*(?!\d{3})", f'{intro.get("firstmenu") or ""}/{intro.get("treatmenu") or ""}')]
+        items = priced or [{"name": n, "price_krw": None} for n in dict.fromkeys(names) if n]
+    elif place["domain"] == "hotels":
+        items = [{"name": _plain(r["roomtitle"]).strip(), "price_krw": _number(r.get("roomoffseasonminfee1")) or None}
+                 for r in _tour("detailInfo2", **ids, numOfRows=50) if r.get("roomtitle")]
+    else:
+        rows = [(_plain(r.get("infoname")).strip(), r.get("infotext")) for r in _tour("detailInfo2", **ids, numOfRows=50)]
+        note = note or _short(next((t for n, t in rows if re.search(FEE_NAMES, n)), ""), 60)
+        items = [{"name": _short(t, 60), "price_krw": None} for k in ("expguide", "expguideleports") if (t := intro.get(k))]
+    pages = [{"title": "한국관광공사", "url": TOUR_PAGE, "about": ["address", "summary", "items"]}]
+    if home := _homepage(row.get("homepage")):
+        pages.append({"title": "공식 홈페이지", "url": home, "about": []})
+    return {"address": " ".join(filter(None, [row.get("addr1"), row.get("addr2")])) or None, "summary": _short(row.get("overview"), 260) or None,
+            "items": items[:6], "price_note": note or None, "review_summary": None, "pages": pages,
+            "photos": [{"image": i, "url": TOUR_PAGE, "title": "한국관광공사"} for i in images[:8]]}
 
 
 def main(city: str) -> None:
     """키가 되는지, 응답에 필요한 값이 얼마나 들어 있는지 보여 준다. 키는 출력하지 않는다."""
     if has_tour():
-        jobs = [{"domain": d, "count": 4, "names": [], "exclude": []} for d in TYPES]
+        jobs = [{"domain": d, "count": 6, "names": [], "exclude": []} for d in TYPES]
         for domain, result in tour_places(city, tools.city_center(city), jobs).items():
             places = result["places"]
             print(f'[관광공사] {domain}: {result["error"] or str(len(places)) + "곳"}, 운영시간 '
@@ -261,21 +368,13 @@ def main(city: str) -> None:
             for p in places[:3]:
                 print("   ", p["name"], p["open"], p["close"], p["closed_weekdays"], p["price_krw"])
         try:
-            rows = _rows(LICENCE, {"pageNo": 1, "numOfRows": 5, "returnType": "json", "cond[ROAD_NM_ADDR::LIKE]": city})
+            code = next(iter(open_data.local_codes(city)), "3250000")
+            rows = _rows(LICENCE, {"pageNo": 1, "numOfRows": 5, "returnType": "json", "cond[OPN_ATMY_GRP_CD::EQ]": code})
             print(f'[행정안전부] {len(rows)}건', [(r.get("BPLC_NM"), r.get("SALS_STTS_NM")) for r in rows[:3]])
         except ApiError as exc:
             print("[행정안전부] 실패:", exc)
     else:
         print("[관광공사·행정안전부] TOUR_API_KEY가 없습니다")
-    if has_kakao():
-        try:
-            docs = _get(KAKAO, {"query": f"{city} 시청", "size": 1}, {"Authorization": f'KakaoAK {os.environ["KAKAO_REST_API_KEY"]}'})
-            print("[카카오]", [d["place_name"] for d in docs["documents"]])
-        except ApiError as exc:
-            print("[카카오] 실패:", exc)
-    else:
-        print("[카카오] KAKAO_REST_API_KEY가 없습니다")
-
 
 if __name__ == "__main__":
     import sys

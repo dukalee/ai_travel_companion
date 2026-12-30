@@ -5,7 +5,7 @@ from . import edit as editing
 from . import tools
 
 MEALS = {tools.LUNCH_FROM: "점심", tools.DINNER_FROM: "저녁"}
-FACTS = ("id", "domain", "name", "price_krw", "price_estimated", "duration_min", "tags", "matches", "reason", "rating",
+FACTS = ("id", "domain", "name", "price_krw", "price_estimated", "price_unknown", "duration_min", "tags", "matches", "reason", "rating",
          "rating_count", "stay_kind", "stars", "capacity")
 TOPICS = ("purpose", "pace", "party_size", "companions", "transport", "want_to_do", "want_to_eat", "meal_requests", "avoid",
           "want_to_stay", "stay_kind", "stay_min_stars", "must_visit", "budget_krw")

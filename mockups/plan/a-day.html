@@ -1,0 +1,45 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous"><link rel="stylesheet" href="base.css"><title>A. 지도 옆 하루</title>
+<style>
+main{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;height:100vh}
+.hd{padding:16px 24px 12px;display:flex;justify-content:space-between;align-items:end;gap:20px}h1{font-size:26px;letter-spacing:-.025em;line-height:1.25}.hd p{color:var(--ink2);font-size:14.5px}.hd .sum{text-align:right}.hd .sum b{font-size:19px}
+.days{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--line)}.days button{border:0;background:none;padding:9px 16px 10px;border-bottom:4px solid transparent;text-align:left;color:var(--ink2);line-height:1.35}.days b{display:block;font-size:16px;color:var(--ink)}.days small{font-size:13px}.days [aria-pressed=true]{border-color:var(--c)}.days [aria-pressed=true] b{color:var(--c)}
+.mid{display:grid;grid-template-columns:minmax(400px,470px) minmax(0,1fr);min-height:0}.list{overflow:auto;padding:18px 24px 28px}
+.stop{display:grid;grid-template-columns:52px 28px minmax(0,1fr);gap:12px;width:100%;border:0;background:none;text-align:left;padding:0;align-items:start}.stop time{font-weight:680;padding-top:3px;text-align:right}.stop i{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;font:700 13px/28px inherit;font-style:normal;text-align:center;font-size:13px;line-height:28px;font-weight:700}.stop i.hotels{border-radius:8px}
+.stop .in{display:flex;gap:12px;border-radius:12px;padding:0 0 2px}.stop img{width:92px;height:72px;object-fit:cover;border-radius:10px;flex:none;order:2;margin-left:auto}.stop b{font-size:16.5px;line-height:1.35;display:block}.stop small{font-size:14px;color:var(--ink2);display:block}.stop:hover b{text-decoration:underline;text-underline-offset:4px}
+.more{margin:8px 0 2px 104px;background:#f3f5fb;border-radius:12px;padding:12px 14px;font-size:14.5px}.more a{color:var(--blue);margin-right:14px;display:inline-block;margin-top:6px}
+.leg{margin-left:77px;border-left:3px solid var(--c);padding:9px 0 9px 24px;color:var(--ink2);font-size:14px;min-height:42px}.leg.walk{border-left-style:dotted}.gap{margin-left:77px;border-left:3px solid #d5dae6;padding:9px 0 9px 24px;font-size:14px;color:var(--ink2)}.gap button{border:1.5px solid #c3cbe6;background:#fff;border-radius:999px;padding:4px 12px;color:var(--blue);font-weight:620;margin-left:8px}
+.trip{background:#eef0f6;border-radius:10px;padding:10px 14px;font-size:14.5px;margin-bottom:16px}.trip.end{margin:16px 0 0}
+.foot{border-top:1px solid var(--line);padding:11px 24px;display:flex;gap:22px;align-items:center;font-size:14px;flex-wrap:wrap}.foot span{color:var(--ink2)}.foot b{color:var(--ink);margin-left:5px}
+@media(max-width:900px){main{height:auto;display:block}.mid{display:flex;flex-direction:column-reverse}#map{height:300px}.hd{display:block}.hd .sum{text-align:left}.days{overflow:auto}.list{padding:16px}}
+</style></head><body><main><div class="hd"><div><h1>강릉 2박 3일</h1><p>1월 15일 금요일부터 17일 일요일까지, 2명, 자가용</p></div><p class="sum"><b id="left"></b><br><span id="of"></span></p></div>
+<div class="days" id="days" role="group" aria-label="날짜"></div><div class="mid"><div class="list" id="list"></div><div id="map"></div></div><div class="foot num" id="foot"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script><script src="data.js"></script><script src="base.js"></script>
+<script>
+let day = 1, open = -1;
+$('#left').textContent = won(left) + ' 남음'; $('#of').textContent = won(D.trip.budget_krw) + ' 중 ' + won(D.cost) + ' 사용';
+$('#foot').innerHTML = Object.entries(used).map(([k, v]) => `<span>${k}<b>${won(v)}</b></span>`).join('') + '<span style="margin-left:auto">아라나비 요금은 확인 필요, 합계에서 뺌</span>';
+$('#days').innerHTML = [1, 2, 3].map((d) => `<button data-d="${d}" style="--c:${COLOR[d]}"><b>${d}일차</b><small>${DATE[d]}</small></button>`).join('');
+const map = makeMap('map', {pick: (i) => pick(i)});
+function pick(i) { open = open === i ? -1 : i; list(); map.mark(open, true); $('.more')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
+function list() {
+  const c = COLOR[day], stops = dayOf(day), legs = legsOf(day), go = legsOf('go')[0], back = legsOf('back')[0];
+  let at = day === 1 ? null : min(stops[0].start) - legs[0].min, html = day === 1 ? `<p class="trip"><b>09:00 서울역 출발</b><br>${how(go)}, ${won(go.cost)}. 12:22 도착</p>` : '';
+  if (day > 1) html += `<p class="trip"><b>${clock(at)} 숙소에서 출발</b></p>`;
+  stops.forEach((s, n) => {
+    const leg = legs[day === 1 ? n - 1 : n], before = stops[n - 1];
+    if (before && leg) {
+      const free = min(s.start) - min(before.end) - leg.min;
+      if (free >= 45) html += `<p class="gap">빈 시간 ${dur(free)}<button>채울 곳 추천받기</button></p>`;
+      html += `<p class="leg${leg.walk ? ' walk' : ''}">${how(leg)}</p>`;
+    }
+    html += `<button class="stop num" data-i="${s.i}" aria-expanded="${open === s.i}"><time>${s.start}</time><i class="${s.domain}">${s.label}</i><span class="in"><span><b>${esc(s.name)}</b><small>${KIND[s.domain]}, ${s.domain === 'hotels' ? '1박' : dur(min(s.end) - min(s.start))}</small><small>${price(s)}</small></span>${img(s)}</span></button>`;
+    if (open === s.i) html += `<div class="more"><p>${esc(s.reason)}</p><p style="color:var(--ink2);margin-top:6px">${esc(s.info.address)}</p><a href="${nav(s)}" target="_blank" rel="noopener">카카오맵 길찾기</a><a href="${esc(s.source_url)}" target="_blank" rel="noopener">출처</a></div>`;
+  });
+  if (day === 3) html += `<p class="trip end"><b>12:30 서울역으로 출발</b><br>${how(back)}, ${won(back.cost)}. ${clock(back.at + back.min)} 도착</p>`;
+  $('#list').innerHTML = html; $('#list').style.setProperty('--c', c);
+  $$('#days button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.d === day));
+}
+$('#days').onclick = (e) => { const b = e.target.closest('button'); if (b) { day = +b.dataset.d; open = -1; list(); map.show([String(day)]); $('#list').scrollTop = 0; } };
+$('#list').onclick = (e) => { const b = e.target.closest('.stop'); if (b) pick(+b.dataset.i); };
+list();
+</script></body></html>

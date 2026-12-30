@@ -11,14 +11,15 @@
 |---|---|---|---|---|---|---|
 | constraints | LLM+코드 | request, origin(내 위치 좌표. LLM에는 안 보냄) | origin(사용자가 적은 출발지), constraints(transfer 포함), missing, confirmed | 조건 추출 에이전트 | user_preferences.json, places.csv, hotels.csv, researched/*.json | - |
 | ask_user | LLM | request, constraints, missing | question | 대화 에이전트 | places.csv, hotels.csv, researched/*.json | - |
+| suggest | LLM+코드 | constraints, missing, suggest, suggested, itinerary, talk | question 또는 response, suggestions(카드), suggested, talk | 추천 답변 에이전트 | places.csv, hotels.csv, hours.json, researched/*.json, open/*.csv | - |
 | summarize | 코드 | constraints | question(정리한 조건) | 없음 | - | - |
 | clarify | 사람 | question | request, clarify_count | 사용자 | - | - |
 | check_data | 코드 | constraints | research_jobs | 없음 | places.csv, hotels.csv, researched/*.json | - |
-| free_api | 코드 | constraints, research_jobs | research_jobs(남은 것), api_report | 없음 | places.csv, hotels.csv, hours.json, researched/*.json (무료 API) | researched/<도시>.json (관광공사 장소만) |
-| research_agent ×최대 5 | LLM+웹 검색 | domain, count, names, constraints | research | 조사 에이전트 (agents/<영역>.py) | - (웹페이지) | - |
+| free_api | 코드 | constraints, research_jobs | research_jobs(남은 것), api_report | 없음 | places.csv, hotels.csv, hours.json, researched/*.json, open/*.csv (관광공사, 행정안전부 API) | researched/<도시>.json (관광공사 장소만) |
+| research_agent ×최대 5 | LLM | domain, check(요금이나 시간이 빠진 곳), constraints | research | 조사 에이전트 (agents/homepage.py) | - (공식 홈페이지) | - |
 | verify_sources | 코드 | research, research_jobs, constraints | research_report, research_round, shortage (채택한 장소는 researched/에 저장) | 없음 | places.csv, hotels.csv, researched/*.json | researched/<도시>.json |
 | domain_agent ×4 | LLM+코드 | domain, constraints | candidates (top X 표시, 피할 곳 표시) | 추천 에이전트 (agents/<영역>.py) | places.csv 또는 hotels.csv, researched/*.json | - |
-| join | 코드 | candidates, constraints | pool, constraints.rejected(피할 곳) (추정 위치는 카카오 로컬로 교정, 저장 안 함) | 없음 | - | - |
+| join | 코드 | candidates, constraints | pool, constraints.rejected(피할 곳) | 없음 | - | - |
 | plan_route | LLM+코드 | constraints, pool(top X), violations, route | route, plan_round, constraints.inside_meals | 플래너 에이전트 (agents/planner.py) | hours.json, researched/*.json | - |
 | optimize_route | 코드 | pool, constraints, route, excluded_ids | itinerary, cost_sum(왕복 교통비 포함) | 없음 | hours.json, researched/*.json | - |
 | validate | 코드 | itinerary, cost_sum, route, plan_round, draft | violations, retry_count, excluded_ids, route, draft (앞서 짠 안으로 되돌리면 itinerary, cost_sum, constraints) | 없음 | hours.json, researched/*.json | - |
@@ -32,6 +33,32 @@
 
 일정을 고치는 중에는 `free_api`와 `verify_sources`가 `constraints` 대신 `edit.constraints`(바뀐 뒤의 조건)를 읽는다.
 
+## 단계마다 정보를 가져오는 곳
+
+웹 검색은 모든 단계에서 하지 않는다(`config.WEB_SEARCH_ON = False`). researched는 `data/researched/*.json`(앞서 찾은 결과, 30일), open은 `data/open/*.csv`(착한가격업소, 호텔 등급)다.
+
+| 단계 | 노드 | 웹 검색 | API 호출 | 파일 |
+|---|---|---|---|---|
+| 조건 추출 | constraints | 안 함 | OpenAI, 길찾기(OSRM) | places.csv, hotels.csv, user_preferences.json, researched |
+| 대화로 묻기 | ask_user | 안 함 | OpenAI | places.csv, hotels.csv, researched |
+| 추천 답하기 | suggest | 안 함 | 관광공사(locationBasedList2, searchKeyword2, detailCommon2, detailIntro2, detailInfo2), 행정안전부(식당 폐업), OpenAI | places.csv, hotels.csv, hours.json, researched, open |
+| 조건 확인, 답변 받기 | summarize, clarify | 안 함 | - | - |
+| 데이터 확인 | check_data | 안 함 | - | places.csv, hotels.csv, hours.json, researched |
+| 무료 API 조회 | free_api | 안 함 | 관광공사, 행정안전부 | places.csv, hotels.csv, hours.json, researched(쓰기도 함), open |
+| 홈페이지 확인 | research_agent | 안 함 | OpenAI. 공식 홈페이지도 직접 엶 | - |
+| 출처 검증 | verify_sources | 안 함 | 행정안전부 | places.csv, hotels.csv, hours.json, researched(쓰기도 함), open |
+| 영역별 추천 | domain_agent | 안 함 | OpenAI | places.csv 또는 hotels.csv, researched |
+| 후보 병합 | join | 안 함 | 길찾기(OSRM) | - |
+| 일정 구성 | plan_route | 안 함 | OpenAI | hours.json, researched |
+| 동선·시간표, 제약 검사 | optimize_route, validate | 안 함 | - | hours.json, researched |
+| 일정 작성 | write_itinerary | 안 함 | OpenAI | - |
+| 실패 안내 | infeasible | 안 함 | - | places.csv, hotels.csv, hours.json, researched |
+| 수정 요청 읽기 | edit_request | 안 함 | OpenAI | places.csv, hotels.csv, hours.json, researched |
+| 시간표 고치기 | revise | 안 함 | 길찾기(OSRM) | places.csv, hotels.csv, hours.json, researched |
+| 수정안 설명 | propose | 안 함 | OpenAI | - |
+| 승인 받기, 반영·되돌리기 | confirm, apply_edit | 안 함 | - | - |
+| 결과 화면 | end | 안 함 | 길찾기(OSRM), 관광공사(장소 정보, 시간표 사진), OpenFreeMap(지도). 관광공사에 없는 곳만 출처 페이지를 열어 OpenAI가 읽음 | researched/places(쓰기도 함) |
+
 ## 도구
 | 함수 | 반환 | 사용 노드 |
 |---|---|---|
@@ -40,10 +67,13 @@
 | roads.learn(points) | 곳곳을 잇는 도로 거리와 시간. OSRM에서 받아 메모리에 둔다. 실패하면 직선거리로 어림 | constraints, join, revise |
 | roads.paths(points) | 구간마다 도로 모양과 km | 앱의 `/api/roads` (지도) |
 | research_plan(constraints, again) | 조사 작업 목록 | check_data |
-| tour_places(city, center, jobs) | 관광공사 장소, 운영시간, 휴무, 요금 | free_api |
+| suggest.look_up(c, asked, shown) | 추천할 곳 찾기. 관광공사 먼저, 없으면 저장된 장소. 이미 보여 준 곳은 뺀다 | suggest |
+| tour_places(city, center, jobs) | 관광공사 장소, 운영시간, 휴무, 요금 | free_api, suggest |
 | drop_closed(city, report) | 행정안전부 인허가로 폐업한 식당을 뺀 결과 | free_api, verify_sources |
-| exact_locations(city, places) | 카카오 로컬의 실제 위치 | join |
-| web_search (OpenAI 내장) | 페이지 내용, 조회한 URL | research_agent |
+| open_data.menu, meal_price, stars | 착한가격업소의 메뉴와 가격, 식당 가격 어림값, 호텔 성급 | free_api, verify_sources, 장소 정보 |
+| read_pages(places) | 공식 홈페이지와 요금 안내 페이지의 글 | research_agent |
+| guess_prices(hotels) | 요금이 적힌 숙소가 없을 때의 어림값 | verify_sources |
+| web_search (OpenAI 내장) | 꺼 둠(`WEB_SEARCH_ON`). 켜면 조사 에이전트가 쓴다 | research_agent |
 | shortage(constraints) | 필수 장소가 모자란 영역 {need, have} | check_data, verify_sources, infeasible |
 | verify_research(city, research) | kept, dropped | verify_sources |
 | search_places(city, domain, preferences) | list[Place] | domain_agent |
@@ -65,8 +95,8 @@
 | edit.revise(items, places, constraints, edit, passed) | 바뀐 itinerary, constraints, 못 한 일, violations | revise |
 
 ### 장소 정보 (따로 도는 그래프)
-앱에서 장소를 누르면 `/api/place`가 노드 하나짜리 그래프 `place_info`를 부른다. 여행 그래프의 State를 바꾸지 않으므로 수정안을 기다리는 중에도 쓸 수 있다.
-`장소 정보 에이전트(agents/details.py, LLM+웹 검색) → verified(조회한 페이지가 근거인 항목만) → photos(출처 페이지의 대표 사진 주소) → researched/places/<해시>.json(30일)`
+시간표 사진은 `/api/photos`가 저장된 장소 정보와 관광공사 자료에서만 찾는다(모델 없음). 앱에서 장소를 누르면 `/api/place`가 노드 하나짜리 그래프 `place_info`를 부른다. 여행 그래프의 State를 바꾸지 않으므로 수정안을 기다리는 중에도 쓸 수 있다.
+`public_api.about(관광공사: 소개, 메뉴, 객실, 사진)` → 없으면 `저장된 출처 페이지를 읽는 장소 정보 에이전트(agents/details.py) → verified(연 페이지가 근거인 항목만) → photos` → `researched/places/<해시>.json(30일)`
 
 ## 주요 타입
 | 타입 | 필드 |

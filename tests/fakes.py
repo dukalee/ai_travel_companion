@@ -5,13 +5,13 @@ from itertools import zip_longest
 from langchain_core.messages import AIMessage
 
 from travel_harness.schemas import (Change, DayRoute, EditNote, ExtractedConstraints, FollowUp, NewConditions, Note, Pick, Picks,
-                                    PlaceDetail, PlanEdit, Research, ResearchedPlace, Route, Writeup)
+                                    PageFacts, PlaceDetail, PlanEdit, Research, ResearchedPlace, Route, Suggestion, Suggestions, Writeup)
 
 FULL = dict(destination="가온시", start_date="2027-01-09", days=2, budget_krw=200000,
             party_size=1, start_time=None, end_time=None, preferences=[], must_visit=[], want_to_do=[], want_to_eat=[],
             destination_lat=None, destination_lon=None, origin="어딘가", origin_lat=None, origin_lon=None,
             companions=[], transport="transit", purpose=None, pace="normal", avoid=[], meal_requests=[], want_to_stay=[], stay_kind=None,
-            stay_min_stars=None, stay_area=None, stay_area_lat=None, stay_area_lon=None, confirmed=True)
+            stay_min_stars=None, stay_area=None, stay_area_lat=None, stay_area_lon=None, confirmed=True, suggest=None)
 SOURCE = "https://example.org/places"
 
 
@@ -32,7 +32,7 @@ def change(kind, **values):
 def edit(*changes, action="change", conditions=None, **values):
     empty = dict.fromkeys(NewConditions.model_fields)
     return PlanEdit(**{"action": action, "message": "답", "title": "바꾸기", "changes": list(changes), "on_pending": False,
-                       "conditions": NewConditions(**{**empty, **(conditions or {})}), "new_request": None, **values})
+                       "conditions": NewConditions(**{**empty, **(conditions or {})}), "new_request": None, "suggest": None, **values})
 
 
 def good_research(job):
@@ -73,6 +73,14 @@ class _Structured:
         if self.schema is Research:
             self.llm.jobs.append(data)
             return Research(places=[ResearchedPlace(**p) for p in self.llm.research(data)])
+        if self.schema is PageFacts:
+            self.llm.pages.append(data)
+            return PageFacts(places=self.llm.facts(data))
+        if self.schema is Suggestions:
+            self.llm.suggest_inputs.append(data)
+            fits = ["low", "high"]
+            return Suggestions(message="이런 곳은 어떠세요?", question=f'{data["ask"]}은요?' if data["ask"] else "", picks=[
+                Suggestion(id=i, what="해 보는 곳", fit=fits[n % 2], reason="취향에 맞아요") for n, i in enumerate(["zz99", *[p["id"] for p in data["places"]][:3]])])
         if self.schema is Route:
             self.llm.briefs.append(data)
             return self.llm.route(data)
@@ -99,7 +107,8 @@ class FakeLLM:
     def __init__(self, *extractions, research=lambda job: [], edits=(), route=simple_route):
         self.route, self.briefs, self.jobs, self.rejected = route, [], [], []
         self.judged = {}
-        self.looked, self.detail = [], None
+        self.looked, self.detail, self.suggest_inputs = [], None, []
+        self.pages, self.facts = [], lambda data: []
         self.extractions = list(extractions) or [FULL]
         self.research = research
         self.edits, self.edit_inputs, self.notes_for = list(edits), [], []

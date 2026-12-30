@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from statistics import median
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import roads
+from . import config, open_data, roads
 from .config import DATA_DIR, RESEARCH_DIR, RESEARCH_TTL_DAYS
 
 DOMAINS = ["attractions", "restaurants", "hotels", "activities"]
@@ -21,7 +21,8 @@ TOP = {"attractions": (3, 2), "activities": (2, 1), "restaurants": (2, 3), "hote
 HOTELS_WANTED = 3  # 견주어 고를 수 있게 모으는 숙소 수
 STAY_KINDS = {"hotel": "호텔", "resort": "리조트", "pension": "펜션", "guesthouse": "게스트하우스", "hanok": "한옥", "camping": "캠핑·카라반"}
 STAY_AREA_KM = 5  # 원하는 동네에서 이 안에 있으면 그 지역 숙소로 본다
-TAG_WORDS = {"박물관": "museum", "미술관": "museum", "한식": "korean", "양식": "western", "중식": "chinese", "일식": "japanese", "분식": "snack", "카페": "cafe"}
+TAG_WORDS = {"박물관": "museum", "미술관": "museum", "한식": "korean", "양식": "western", "중식": "chinese", "일식": "japanese", "분식": "snack", "카페": "cafe",
+             "유적지": "history", "유적": "history", "역사유적": "history", "문화유산": "history", "역사": "history", "온천": "spa", "시장": "market", "전통시장": "market", "공방": "craft"}
 CAR_SEATS = 5
 LATE_LUNCH = 15 * 60
 LONG_IDLE = 180  # 갈 곳 없이 이만큼 비면 아쉬운 일정으로 본다
@@ -159,10 +160,10 @@ def research_plan(constraints: dict, again: bool = False) -> list[dict]:
                        "exclude": [p["name"] for p in stored if p["domain"] == domain]}
                 jobs.append(job)
             job.update(wishes=wishes, count=max(job["count"], 2 * len(wishes)))
-    # 음식을 맡겼으면 평점으로 고르므로, 평점이 확인된 식당이 모자라면 한 번 찾는다
+    # 웹 검색을 쓰고 음식을 맡겼으면 평점으로 고르므로, 평점이 확인된 식당이 모자라면 한 번 찾는다
     need = days * MEALS_PER_DAY
     rated = sum(bool(p.get("rating")) for p in stored if p["domain"] == "restaurants")
-    if not again and constraints["destination"] not in FICTIONAL and constraints.get("want_to_eat") == [] and rated < need and asked.get("ratings", 0) < need:
+    if config.WEB_SEARCH_ON and not again and constraints["destination"] not in FICTIONAL and constraints.get("want_to_eat") == [] and rated < need and asked.get("ratings", 0) < need:
         job = next((j for j in jobs if j["domain"] == "restaurants"), None)
         if not job:
             job = {"domain": "restaurants", "count": 0, "target": asked.get("restaurants", 0), "names": [],
@@ -249,6 +250,7 @@ def verify_research(city: str, research: dict) -> dict:
                 **_rating(raw, opened),
                 "tags": raw["tags"], "matches": raw["matches"], "source_url": raw["source_url"].strip() if raw["source_url"].strip().rstrip("/") in {u.rstrip("/") for u in result["sources"]}
                 else opened[_url_key(raw["source_url"])],
+                **{k: raw[k] for k in ("summary", "menu", "content_id", "address") if raw.get(k)},
                 "location_estimated": raw["location_estimated"], "open": open_at,
                 "close": close_at, "breaks": breaks,
                 "closed_weekdays": [d for d in raw["closed_weekdays"] if 0 <= d <= 6],
@@ -259,16 +261,24 @@ def verify_research(city: str, research: dict) -> dict:
         far = [p for p in kept if distance_km(p, center) > MAX_KM_FROM_CENTER]
         dropped += [{"name": p["name"], "domain": p["domain"], "reason": "다른 장소들과 너무 멂"} for p in far]
         kept = [p for p in kept if p not in far]
-    # 가격을 못 찾은 식당은 같은 도시 식당들의 중간 가격으로 추정하고 표시해 둔다. 견줄 가격이 없으면 버린다
+    # 가격을 못 찾은 식당은 어림값을 쓰고 표시해 둔다. 확인된 가격이 넉넉하면 그 중간, 아니면 착한가격업소 자료로 어림한다
     prices = [p["price_krw"] for p in [*kept, *search_places(city, "restaurants")]
               if p["domain"] == "restaurants" and not p.get("price_estimated")]
     for p in [p for p in kept if p["price_estimated"]]:
-        if prices:
-            p["price_krw"] = round(median(prices) / 100) * 100
-        else:
-            kept.remove(p)
-            dropped.append({"name": p["name"], "domain": p["domain"], "reason": "요금 없음"})
+        p["price_krw"] = round(median(prices) / 100) * 100 if len(prices) >= 3 else open_data.meal_price(city, p["tags"])
     return {"kept": kept, "dropped": dropped}
+
+
+def guess_prices(hotels: list[dict]) -> list[dict]:
+    """요금이 없는 숙소의 어림값. 저장된 모든 도시에서 성급이 같은 숙소, 없으면 전체 숙소의 중간 요금이다."""
+    known = [p for city in cities() if city not in FICTIONAL for p in search_places(city, "hotels") if not p.get("price_estimated")]
+    if not known:
+        return []
+
+    def middle(key, stars):
+        same = [p[key] for p in known if stars and p.get("stars") == stars]
+        return round(median(same or [p[key] for p in known]) / 1000) * 1000
+    return [{**h, "price_krw": middle("price_krw", h.get("stars")), "weekend_price_krw": middle("weekend_price_krw", h.get("stars"))} for h in hotels]
 
 
 def canonical_city(name: str) -> str:
@@ -572,6 +582,7 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
                 "location_estimated": place.get("location_estimated", False),
                 "price_estimated": place.get("price_estimated", False) or eaten > 0,
                 **({"meals_inside": eaten} if eaten else {}),
+                **({"price_unknown": True} if place.get("price_unknown") else {}),
                 **{k: place[k] for k in ("rating", "rating_count", "rating_url") if place.get(k)},
             })
             clock, here = end, place
@@ -639,7 +650,7 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
                 "lat": hotel["lat"], "lon": hotel["lon"],
                 "cost": night_cost(hotel, today, party), "travel_min": minutes,
                 "travel_cost": fare * heads, "source_url": hotel.get("source_url", ""),
-                "location_estimated": hotel.get("location_estimated", False), "price_estimated": False,
+                "location_estimated": hotel.get("location_estimated", False), "price_estimated": hotel.get("price_estimated", False),
                 **{k: hotel[k] for k in ("stars", "rating", "rating_count", "rating_url") if hotel.get(k)},
             })
     return items

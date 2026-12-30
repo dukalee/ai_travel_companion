@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from travel_harness import place_info, web
+from travel_harness import place_info, web, webpage
 
 from .fakes import FULL, SOURCE, FakeLLM
 from .test_web import post
@@ -63,7 +63,7 @@ def test_body_photos_need_the_place_name(monkeypatch):
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1/", "http://localhost:8010/", "http://192.168.0.1/", "http://169.254.169.254/", "file:///c:/x", "http:///x"])
 def test_never_opens_local_addresses(url):
-    assert not place_info._public(url)
+    assert not webpage.public(url)
 
 
 def test_web_answers_only_for_places_in_the_plan():
@@ -86,6 +86,41 @@ def test_web_answers_only_for_places_in_the_plan():
         for wrong in ({"thread_id": done["thread_id"], "place_id": "zz"}, {"thread_id": "nope", "place_id": first["place_id"]}, {"thread_id": None}):
             with pytest.raises(urllib.error.HTTPError):
                 ask(**wrong)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_timetable_photos_come_from_public_data_without_the_model(monkeypatch):
+    asked = []
+
+    def about(city, place):
+        asked.append(place["place_id"])
+        return {"address": "강원 강릉시 1", "summary": None, "items": [], "pages": [{"title": "한국관광공사", "url": SOURCE, "about": []}],
+                "photos": [{"image": "https://t.kr/1.jpg", "url": SOURCE, "title": "한국관광공사"}]} if place["place_id"] == "w1" else None
+    monkeypatch.setattr(place_info, "_public_data", about)
+    places = [PLACE, {**PLACE, "place_id": "w2"}, PLACE]
+    assert place_info.covers("강릉", places) == {"w1": "https://t.kr/1.jpg"}
+    assert sorted(asked) == ["w1", "w2"]  # 이틀 묵는 숙소도 한 번만 찾는다
+    llm = FakeLLM()
+    assert place_info.build(llm).invoke({"city": "강릉", "place": PLACE})["info"]["address"] == "강원 강릉시 1"
+    assert not llm.looked and sorted(asked) == ["w1", "w2"]  # 누르면 저장된 것을 그대로 쓴다
+
+
+def test_web_gives_photos_only_for_a_known_plan():
+    server = web.make_server(FakeLLM(FULL), port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def ask(thread_id):
+        request = urllib.request.Request(base + "/api/photos", json.dumps({"thread_id": thread_id}).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request) as response:
+            return json.loads(response.read())
+    try:
+        _, done = post(base + "/api/trip", {"text": "x"})
+        assert ask(done["thread_id"]) == {"photos": {}}  # 가상 도시라 사진이 없다
+        with pytest.raises(urllib.error.HTTPError):
+            ask("nope")
     finally:
         server.shutdown()
         server.server_close()

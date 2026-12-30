@@ -1,13 +1,16 @@
 """서브에이전트를 부르는 공통 방법. 영역마다 다른 지시는 각 파일에 있다."""
 import json
 
-from .. import schemas, tools
+from .. import config, schemas, tools
+from . import homepage
 from ..trace import ask, use
 
 
 def research(llm, agent, payload):
-    """웹에서 장소를 조사한다. 근거 확인은 verify_sources 노드가 코드로 한다."""
+    """웹에서 장소를 조사한다. 웹 검색을 껐으면 이미 아는 장소의 공식 홈페이지만 읽는다. 근거 확인은 verify_sources 노드가 코드로 한다."""
     domain, c = payload["domain"], payload["constraints"]
+    if not config.WEB_SEARCH_ON:
+        return {"research": {domain: homepage.fill(llm, domain, payload["check"])}}
     job = {"city": c["destination"], "domain": domain, "count": payload["count"],
            "names": payload["names"], "exclude": payload.get("exclude", []),
            "check": payload.get("check", []), "wishes": payload.get("wishes", []),
@@ -45,7 +48,8 @@ def recommend(llm, agent, payload):
     told = {k: v for k, v in wanted.items() if k not in ("center", "transfer") and v not in (None, "", [])}
     chosen = ask(llm, schemas.Picks, [
         ("system", f"{agent.RECOMMEND} want_to_do(하고 싶은 것)와 want_to_eat(먹고 싶은 것)에 맞는 곳을 먼저 둔다. "
-                   "purpose(여행의 목적), companions(동행), avoid(피할 것)에 맞춘다. want_to_eat이 없으면 평점(rating)이 높은 식당을 먼저 둔다. "
+                   "purpose(여행의 목적), companions(동행), avoid(피할 것)에 맞춘다. "
+                   + ("want_to_eat이 없으면 평점(rating)이 높은 식당을 먼저 둔다. " if config.WEB_SEARCH_ON else "summary와 menu를 읽고 판단한다. ") +
                    f"말하지 않은 것은 네 판단으로 추천한다. candidates에 있는 장소만 좋은 순서로 최대 {top}개 골라 id와 한 문장 추천 이유를 준다."),
         ("human", json.dumps({"domain": domain, "constraints": told, "wishes": tools.wishes_for(domain, wanted), "candidates": found}, ensure_ascii=False)),
     ], "domain_agent", domain)[0]
@@ -54,7 +58,7 @@ def recommend(llm, agent, payload):
     wishes = set(wanted.get({"restaurants": "want_to_eat", "hotels": "want_to_stay"}.get(domain, "want_to_do")) or [])
     ranked = {p.id: {**by_id[p.id], "reason": p.reason, "matches": [*by_id[p.id].get("matches", []), *(m for m in p.matches if m in wishes)]}
               for p in picks if p.id in by_id}
-    if domain == "restaurants" and not wanted.get("want_to_eat"):  # 음식을 맡겼으면 확인된 평점이 순서를 정한다
+    if config.WEB_SEARCH_ON and domain == "restaurants" and not wanted.get("want_to_eat"):  # 음식을 맡겼으면 확인된 평점이 순서를 정한다
         ranked = {i: ranked[i] for i in sorted(ranked, key=lambda i: -(ranked[i].get("rating") or 0))}
         found = sorted(found, key=lambda p: -(p.get("rating") or 0))
     # 고르지 않은 후보는 재계획 때 쓸 예비로 뒤에 둔다

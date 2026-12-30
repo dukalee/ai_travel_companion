@@ -4,6 +4,24 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class SuggestAsk(BaseModel):
+    kind: Literal["activities", "attractions", "restaurants", "hotels"] = Field(description="activities: 액티비티, 체험, 레저, 할 거리. attractions: 관광지, 볼거리, 가 볼 만한 곳. restaurants: 식당, 맛집. hotels: 숙소")
+    wants: list[str] = Field(description="추천받고 싶은 것의 종류나 특징을 짧은 한국어 낱말로(예: 서핑, 실내, 바다). '액티비티', '추천'처럼 종류 자체는 적지 않는다. 없으면 빈 목록")
+
+
+class Suggestion(BaseModel):
+    id: str = Field(description="places에 있는 id 그대로")
+    what: str = Field(description="무엇을 하는 곳인지 40자 안의 한 구절(예: 바다 위를 나는 집라인 체험). name, summary, menu, tags에서 알 수 있는 것만")
+    fit: Literal["high", "medium", "low"] = Field(description="taste와 wants에 맞는 정도. 뚜렷이 맞으면 high, 일부만 맞으면 medium, 관련이 적으면 low")
+    reason: str = Field(description="왜 이 사람에게 맞는지, 또는 어떤 점이 안 맞을 수 있는지 존댓말 한 문장. 사용자가 말한 취향을 근거로 든다. 시간, 요금, 거리 숫자는 쓰지 않는다")
+
+
+class Suggestions(BaseModel):
+    message: str = Field(description="추천 목록 앞에 놓을 말. 한국어 존댓말 한 문장. 장소를 나열하지 않는다")
+    picks: list[Suggestion]
+    question: str = Field(description="목록 뒤에 놓을 말. ask에 적힌 것 하나만 묻는 존댓말 한 문장. ask가 비어 있으면 빈 문자열")
+
+
 class ExtractedConstraints(BaseModel):
     destination: str | None = Field(description="시·군 이름만 짧게(예: 이천, 강릉). 말하지 않았으면 null")
     destination_lat: float | None = Field(description="destination 중심의 대략적인 위도. 지도 표시용. 모르면 null")
@@ -44,6 +62,8 @@ class ExtractedConstraints(BaseModel):
     must_visit: list[str] = Field(description="사용자가 꼭 가겠다고 이름을 말한 장소. 해운대, 강남처럼 동네나 지역 이름만 말한 것은 넣지 않는다. 없으면 빈 목록")
     confirmed: bool = Field(description="안내원이 조건을 정리해 보여 준 뒤 사용자가 이대로 짜 달라고 동의했거나, 처음부터 묻지 말고 바로 짜 달라고 했으면 true. "
                                         "조건을 바꾸거나 더하는 말을 했으면 false")
+    suggest: SuggestAsk | None = Field(description="사용자가 액티비티, 관광지, 식당, 숙소를 추천하거나 알려 달라고 했고(예: 액티비티 추천해 줘, 할 만한 거 뭐 있어?, 다른 것도 보여 줘) "
+                                                   "그 뒤로 안내원이 아직 추천 목록을 보여 주지 않았으면 그 종류. 안내원의 질문에 '상관없어요', '알아서 해 줘'라고 맡긴 것이나 일정을 짜 달라는 말이면 null. 그 밖에는 null")
 
 
 class FollowUp(BaseModel):
@@ -74,6 +94,19 @@ class ResearchedPlace(BaseModel):
     matches: list[str] = Field(description="wishes 중 이 장소에서 실제로 할 수 있거나 먹을 수 있다고 확인한 것. 글자 그대로 옮긴다. 없으면 빈 목록")
     permanently_closed: bool
     source_url: str = Field(description="요금·시간을 확인한 페이지의 URL. 검색에서 실제로 본 것만")
+
+
+class PageFact(BaseModel):
+    name: str = Field(description="places의 name 그대로")
+    price_krw: int | None = Field(description="글에 적힌 요금(원). 무료라고 적혀 있으면 0. 없으면 null")
+    weekend_price_krw: int | None = Field(description="숙소의 금·토 1박 요금. 숙소가 아니거나 없으면 null")
+    open: str | None = Field(description="여는 시각 HH:MM. 없으면 null")
+    close: str | None = Field(description="닫는 시각 HH:MM. 없으면 null")
+    url: str = Field(description="값을 본 페이지의 url 그대로. 아무것도 찾지 못했으면 첫 페이지의 url")
+
+
+class PageFacts(BaseModel):
+    places: list[PageFact]
 
 
 class Research(BaseModel):
@@ -132,12 +165,13 @@ class NewConditions(BaseModel):
 
 
 class PlanEdit(BaseModel):
-    action: Literal["change", "reply", "accept", "reject", "undo", "new_trip"]
+    action: Literal["change", "suggest", "reply", "accept", "reject", "undo", "new_trip"]
     message: str = Field(description="reply일 때 사용자에게 보낼 말. 한국어 존댓말 1~3문장. 그 밖에는 빈 문자열")
     title: str = Field(description="change일 때 수정안 제목. 한국어 15자 이내(예: 시내에서 가까운 식당으로)")
     changes: list[Change]
     conditions: NewConditions
     on_pending: bool = Field(description="pending에 더해서 바꾸라는 말이면 true. pending 대신 다른 것을 원하거나 pending이 없으면 false")
+    suggest: SuggestAsk | None = Field(description="suggest일 때 추천할 종류. 그 밖에는 null")
     new_request: str | None = Field(description="new_trip일 때 새 여행 요청 한 문장. 사용자가 그대로 두겠다고 한 조건은 trip에서 옮겨 적는다")
 
 

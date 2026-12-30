@@ -1,6 +1,6 @@
 import pytest
 
-from travel_harness import public_api, roads, tools
+from travel_harness import config, public_api, roads, tools, webpage
 
 
 @pytest.fixture(autouse=True)
@@ -9,8 +9,14 @@ def no_public_api(monkeypatch):
     def blocked(*args, **kwargs):
         raise AssertionError("테스트에서 실제 API를 불렀습니다")
     monkeypatch.setattr(public_api, "_get", blocked)
-    for key in ("TOUR_API_KEY", "KAKAO_REST_API_KEY"):
-        monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("TOUR_API_KEY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def web_search(monkeypatch):
+    """기본 설정은 웹 검색을 끈 것이다. 켰을 때의 길도 계속 지키도록 테스트는 켠 채로 시작하고, 끈 길은 test_free_only.py가 확인한다."""
+    monkeypatch.setattr(config, "WEB_SEARCH_ON", True)
+    monkeypatch.setattr(webpage, "read", lambda url: "")
 
 
 @pytest.fixture(autouse=True)

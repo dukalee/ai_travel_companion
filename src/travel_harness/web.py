@@ -141,7 +141,7 @@ def make_server(llm, port=8000, note=""):
                 "legs": [] if c["destination"] in tools.FICTIONAL else roads.paths([*home, *items, *home])}
 
     def about_place(body):
-        """일정에 있는 장소 하나의 자세한 정보. 처음 보는 곳은 웹에서 찾느라 20초쯤 걸린다."""
+        """일정에 있는 장소 하나의 자세한 정보. 처음 보는 곳은 공공데이터나 출처 페이지에서 찾는다."""
         if not (found := shown(body["thread_id"])):
             return None
         values, items, c = found
@@ -156,7 +156,14 @@ def make_server(llm, port=8000, note=""):
             print(f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             return {"error": "정보를 찾지 못했습니다. 잠시 뒤에 다시 눌러 주세요"}
 
-    asks = {"/api/roads": road_lines, "/api/place": about_place}
+    def photos(body):
+        """시간표에 넣을 장소마다의 사진 한 장."""
+        if not (found := shown(body["thread_id"])):
+            return None
+        _, items, c = found
+        return {"photos": {} if c["destination"] in tools.FICTIONAL else place_info.covers(c["destination"], items)}
+
+    asks = {"/api/roads": road_lines, "/api/place": about_place, "/api/photos": photos}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -258,7 +265,7 @@ def make_server(llm, port=8000, note=""):
                 if asked and "question" in asked:
                     pending.add(thread_id)
                     self.emit(type="question", thread_id=thread_id, question=asked["question"],
-                              ask=(asked["missing"] or [None])[0], ready=asked["ready"])
+                              ask=(asked["missing"] or [None])[0], ready=asked["ready"], suggestions=asked["suggestions"])
                 elif asked:
                     offer = asked["proposal"]
                     self.emit(type="proposal", thread_id=thread_id, **{k: offer[k] for k in (
@@ -266,7 +273,7 @@ def make_server(llm, port=8000, note=""):
                 elif editing and last != "apply_edit":
                     edit = values["edit"]
                     self.emit(type="new_trip" if edit["action"] == "new_trip" else "reply", thread_id=thread_id,
-                              response=values["response"], request=edit.get("new_request"))
+                              response=values["response"], request=edit.get("new_request"), suggestions=values.get("suggestions", []))
                 elif editing:
                     self.emit(type="plan", thread_id=thread_id, response=values["response"], can_undo=bool(values.get("history")),
                               itinerary=values["itinerary"], unmet_wishes=values["unmet_wishes"], cost_sum=values["cost_sum"], facts=facts(values["constraints"]),
@@ -299,7 +306,7 @@ def main(argv=None) -> int:
         print("OPENAI_API_KEY를 설정하거나 --demo로 실행하세요.")
         return 2
     note = ("데모 모드: 입력과 상관없이 '가온시 1박 2일 20만원' 결과가 나옵니다. 가온시는 가상 도시라 지도 위치는 실제와 다릅니다."
-            if args.demo else "모델: gpt-6-luna. 처음 요청하는 도시는 웹에서 조사하므로 1~2분 걸립니다. 요금과 시간은 방문 전에 확인하세요. 길을 찾으려고 출발지와 장소의 좌표를 길찾기 서버(FOSSGIS)에 보냅니다.")
+            if args.demo else "모델: gpt-6-luna. 처음 요청하는 도시는 공공데이터에서 찾으므로 1분쯤 걸립니다. 요금과 시간은 방문 전에 확인하세요. 길을 찾으려고 출발지와 장소의 좌표를 길찾기 서버(FOSSGIS)에 보냅니다.")
     try:
         server = make_server(DemoLLM(delay=0.7) if args.demo else make_llm(), args.port, note)
     except OSError:

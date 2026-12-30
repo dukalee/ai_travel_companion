@@ -1,6 +1,8 @@
 import json
+import re
 import threading
 import urllib.request
+from pathlib import Path
 
 import pytest
 from langgraph.types import Command
@@ -8,7 +10,7 @@ from langgraph.types import Command
 from travel_harness import graph as graph_module
 from travel_harness import public_api, tools, web
 from travel_harness.graph import build_graph, run_config
-from travel_harness.spec import WORKFLOW
+from travel_harness.spec import OPEN_FILES, WORKFLOW
 
 from .fakes import FULL, FakeLLM, change, edit, good_research
 from .test_public_api import Portal
@@ -72,6 +74,8 @@ def test_spec_lists_the_files_each_node_really_touches(monkeypatch):
     for llm in (FakeLLM(trip, research=good_research), FakeLLM({**FULL, "budget_krw": 10000}),
                 FakeLLM({**FULL, "budget_krw": None})):
         build_graph(llm).invoke({"request": "x"}, run_config("files"))
+    for kind in ("activities", "hotels"):  # 저장된 장소로 추천에 답하는 길
+        build_graph(FakeLLM({**FULL, "origin": None, "suggest": {"kind": kind, "wants": []}})).invoke({"request": "x"}, run_config(kind))
     graph = build_graph(FakeLLM(trip, research=good_research, edits=[
         edit(change("add", domain="meal", want="막국수"), conditions={"days": 3})]))
     for step in ({"request": "x"}, {"message": "하루 더", "decision": None}, Command(resume="apply")):
@@ -79,7 +83,7 @@ def test_spec_lists_the_files_each_node_really_touches(monkeypatch):
 
     for name, node in WORKFLOW["nodes"].items():
         files = seen.get(name, set())
-        assert set(node["files_in"]) == files - {"쓰기"}, name
+        assert set(node["files_in"]) - {OPEN_FILES} == files - {"쓰기"}, name
         assert bool(node["files_out"]) == ("쓰기" in files), name
 
 
@@ -126,3 +130,26 @@ def test_events_can_be_read_from_an_offset(base):
     url = f'{base}/api/runs/{done["thread_id"]}'
     everything = json.loads(get(url))["events"]
     assert json.loads(get(url + "?after=3"))["events"] == everything[3:]
+
+
+def test_easy_view_explains_every_step_without_leaving_out_a_source():
+    steps = {s["node"]: s for stage in WORKFLOW["easy"] for s in stage["steps"]}
+    assert set(steps) == set(WORKFLOW["nodes"]) - {"start"}
+    names = {"OpenAI": "gpt-6-luna", "길찾기(OSRM)": "길찾기 서버", "관광공사": "한국관광공사 API", "행정안전부": "행정안전부 API"}
+    for name, step in steps.items():
+        node, tools_used = WORKFLOW["nodes"][name], {t[0] for t in step["tools"]}
+        assert {names[a] for a in node["apis"]} == tools_used - {"공식 홈페이지 열기"}, name
+        assert ("공식 홈페이지 열기" in tools_used) == bool(node["pages"]), name
+        assert bool(node["files_out"]) == ("저장된 장소에 추가" in step["writes"]), name
+        assert any("파일" in r for r in step["reads"]) == (OPEN_FILES in node["files_in"]), name
+        assert ("에이전트" in step["who"]) == (node["kind"] == "llm"), name
+        assert step["does"] and step["reads"] and step["writes"]
+
+
+def test_the_api_functions_shown_are_the_ones_the_code_calls():
+    code = Path(public_api.__file__).read_text(encoding="utf-8")
+    shown = " ".join(s[3] for stage in WORKFLOW["easy"] for step in stage["steps"] for s in step["sources"])
+    assert set(re.findall(r'_tour\("(\w+)"', code)) == set(re.findall(r"\w+2\b", shown)) - {"general_restaurants_v2"}
+    assert "general_restaurants_v2" in public_api.LICENCE
+    for path in re.findall(r"data/open/\w+\.csv", shown):
+        assert (tools.DATA_DIR / path.removeprefix("data/")).exists(), path

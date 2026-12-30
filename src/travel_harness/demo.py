@@ -24,13 +24,13 @@ class _Structured:
                 must_visit=[], want_to_do=[], want_to_eat=[], destination_lat=None, destination_lon=None,
                 origin="데모 출발지", origin_lat=None, origin_lon=None, companions=[], transport="transit", purpose=None,
                 pace="normal", avoid=[], meal_requests=[], want_to_stay=[], stay_kind=None, stay_min_stars=None, stay_area=None,
-                stay_area_lat=None, stay_area_lon=None, confirmed=False)
+                stay_area_lat=None, stay_area_lon=None, confirmed=False, suggest=None)
         data = json.loads(messages[-1][1])
         if self.schema is PlanEdit:  # 무슨 말을 해도 하루를 느긋하게 바꾸자고 한다
             relax = Change(kind="relax", place_id=None, day=None, part=None, domain=None, goal=None, want=None,
                            want_is_name=False, options=[])
             return PlanEdit(action="change", message="", title="하루를 느긋하게", changes=[relax], on_pending=False,
-                            conditions=NewConditions(**dict.fromkeys(NewConditions.model_fields)), new_request=None)
+                            conditions=NewConditions(**dict.fromkeys(NewConditions.model_fields)), new_request=None, suggest=None)
         if self.schema is EditNote:
             return EditNote(message="데모: 가장 바쁜 날에서 한 곳을 덜 가 봤어요.",
                             notes=[Note(place_id=i["place_id"], reason="데모") for i in data["added"]])

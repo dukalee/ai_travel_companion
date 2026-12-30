@@ -5,7 +5,7 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy, Send
 
-from . import nodes, tools
+from . import config, nodes, tools
 from .config import MAX_CLARIFY, MAX_REPLAN, MAX_RESEARCH
 from .state import TravelState
 
@@ -20,12 +20,16 @@ def route_after_edit(state: TravelState):
     action = state["edit"]["action"]
     if action in ("reply", "new_trip"):
         return END
+    if action == "suggest":
+        return "suggest"
     if action != "change":
         return "apply_edit"
     return "free_api" if state["research_jobs"] else "revise"
 
 
 def route_after_constraints(state: TravelState):
+    if state.get("suggest") and state["constraints"]["destination"] and state.get("clarify_count", 0) < MAX_CLARIFY:
+        return "suggest"
     if state["missing"]:
         return "infeasible" if state.get("clarify_count", 0) >= MAX_CLARIFY else "ask_user"
     if not state["confirmed"] and state.get("clarify_count", 0) < MAX_CLARIFY:
@@ -42,16 +46,17 @@ def _domain_agents(state: TravelState):
 
 
 def route_after_check(state: TravelState):
-    if state["research_jobs"] and not state.get("research_round"):
-        return "free_api"  # 웹 검색보다 무료 API를 먼저 쓴다
+    if state["research_jobs"] and (not config.WEB_SEARCH_ON or not state.get("research_round")):
+        return "free_api"  # 웹 검색을 켰으면 두 번째부터는 바로 웹에서 찾는다
     return route_after_free_api(state)
 
 
 def route_after_free_api(state: TravelState):
     if not state["research_jobs"]:
         return "revise" if state.get("edit") else _domain_agents(state)
+    # 웹 검색을 껐으면 읽을 공식 홈페이지가 있는 영역만 조사한다
     return [Send("research_agent", {**job, "constraints": nodes.goal(state)})
-            for job in state["research_jobs"]]
+            for job in state["research_jobs"] if config.WEB_SEARCH_ON or job.get("check")] or "verify_sources"
 
 
 def route_after_sources(state: TravelState):
@@ -105,11 +110,13 @@ def build_graph(llm, log: list | None = None):
 
     g.add_conditional_edges(START, route_start, ["constraints", "edit_request", "apply_edit"])
     g.add_conditional_edges("constraints", route_after_constraints,
-                            ["ask_user", "infeasible", "summarize", "check_data"])
+                            ["ask_user", "suggest", "infeasible", "summarize", "check_data"])
+    # 추천을 물으면 답하고, 대화 중이었으면 이어서 조건을 묻는다
+    g.add_conditional_edges("suggest", lambda state: END if state.get("edit") else "clarify", ["clarify", END])
     g.add_edge("ask_user", "clarify")
     g.add_edge("summarize", "clarify")
     g.add_conditional_edges("check_data", route_after_check, ["free_api", "research_agent", "domain_agent"])
-    g.add_conditional_edges("free_api", route_after_free_api, ["research_agent", "domain_agent", "revise"])
+    g.add_conditional_edges("free_api", route_after_free_api, ["research_agent", "verify_sources", "domain_agent", "revise"])
     g.add_edge("research_agent", "verify_sources")
     g.add_conditional_edges("verify_sources", route_after_sources,
                             ["check_data", "domain_agent", "infeasible", "revise"])
@@ -123,7 +130,7 @@ def build_graph(llm, log: list | None = None):
     g.add_edge("write_itinerary", END)
     g.add_edge("infeasible", END)
     # 완성된 일정을 대화로 고치는 길
-    g.add_conditional_edges("edit_request", route_after_edit, ["free_api", "revise", "apply_edit", END])
+    g.add_conditional_edges("edit_request", route_after_edit, ["free_api", "revise", "apply_edit", "suggest", END])
     g.add_conditional_edges("revise", lambda state: "propose" if state["proposal"] else END, ["propose", END])
     g.add_edge("propose", "confirm")
     g.add_edge("confirm", "apply_edit")

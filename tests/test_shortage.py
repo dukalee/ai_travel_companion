@@ -60,8 +60,9 @@ def test_restaurant_without_a_price_gets_the_city_median_and_is_marked():
     assert by_name["a"]["price_estimated"] is False
 
 
-def test_restaurant_without_any_price_to_compare_is_dropped():
-    assert [d["reason"] for d in food(place("모름", "restaurants", price_krw=None))["dropped"]] == ["요금 없음"]
+def test_restaurant_price_falls_back_to_the_public_price_file():
+    kept = food(place("모름", "restaurants", price_krw=None))["kept"]
+    assert kept[0]["price_estimated"] and kept[0]["price_krw"] == 10000  # 강릉 한식 착한가격업소의 위쪽 4분의 1 지점
 
 
 def test_estimated_price_is_shown_in_the_plan():

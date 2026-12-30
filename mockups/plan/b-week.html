@@ -1,0 +1,44 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous"><link rel="stylesheet" href="base.css"><title>B. 3일 나란히</title>
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 350px;height:100vh;min-height:0}.cal{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;min-width:0}
+.hd{padding:16px 22px 12px}h1{font-size:25px;letter-spacing:-.025em;line-height:1.25}.hd p{color:var(--ink2);font-size:14.5px}
+.wrap{overflow:auto;border-top:1px solid var(--line)}.grid{display:grid;grid-template-columns:50px repeat(3,minmax(190px,1fr));min-width:620px}
+.top{position:sticky;top:0;z-index:4;background:#fff;border-bottom:3px solid var(--c);padding:9px 12px;border-left:1px solid var(--line);text-align:left;border-top:0;border-right:0;line-height:1.4}.top b{font-size:16.5px;color:var(--c)}.top span{display:block;font-size:13.5px;color:var(--ink2)}.corner{position:sticky;top:0;z-index:4;background:#fff;border-bottom:3px solid var(--line)}.top[aria-pressed=true]{background:color-mix(in srgb,var(--c) 9%,#fff)}
+.col{position:relative;height:calc(13*var(--h));border-left:1px solid var(--line);--h:64px;background:repeating-linear-gradient(#fff 0 calc(var(--h) - 1px),#e9ecf4 calc(var(--h) - 1px) var(--h))}.hours{position:relative;--h:64px}.hours span{position:absolute;right:9px;font-size:13px;color:var(--ink2);transform:translateY(-50%)}.hours span:first-child{transform:translateY(3px)}
+.ev{position:absolute;left:6px;right:6px;border:0;border-left:5px solid var(--c);border-radius:5px 9px 9px 5px;background:color-mix(in srgb,var(--c) 11%,#fff);text-align:left;padding:6px 9px;display:flex;gap:8px;overflow:hidden;line-height:1.35}.ev b{font-size:15px;display:block}.ev small{font-size:13px;color:#454f6b;display:block}.ev img{width:54px;height:54px;object-fit:cover;border-radius:7px;margin-left:auto;flex:none}.ev:hover,.ev.on{background:color-mix(in srgb,var(--c) 24%,#fff)}.ev.on{outline:2px solid var(--c)}.ev.hotels{align-items:start}
+.mv{position:absolute;left:6px;right:6px;font-size:12.5px;color:var(--ink2);padding-left:20px;display:flex;align-items:center;line-height:1}.mv:before{content:"";position:absolute;left:1px;top:1px;bottom:1px;border-left:3px dotted var(--c)}.way{position:absolute;left:6px;right:6px;background:#e9ecf3;border-radius:9px;padding:10px 12px;font-size:14px;color:#454f6b}
+.free{position:absolute;left:6px;right:6px;border:1.5px dashed #c3cbe6;border-radius:9px;background:#fff;color:var(--blue);font-size:14px;font-weight:600}
+.side{border-left:1px solid var(--line);display:grid;grid-template-rows:minmax(260px,38vh) minmax(0,1fr) auto;min-height:0}.det{overflow:auto;padding:0 18px 18px}.det img{width:calc(100% + 36px);margin:0 -18px 13px;height:170px;object-fit:cover}.det h2{font-size:19px;line-height:1.3}.det p{margin-top:7px;font-size:14.5px}.det .k{color:var(--ink2);margin-top:2px}.det a{color:var(--blue);margin-right:14px}
+.bud{border-top:1px solid var(--line);padding:13px 18px}.bud b{font-size:18px}.bud p{font-size:14px;color:var(--ink2)}.bar{height:9px;background:#e6e9f2;border-radius:5px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue)}
+@media(max-width:900px){main{display:block;height:auto}.wrap{overflow-x:auto}.side{border:0;display:block}#map{height:280px}}
+</style></head><body><main><section class="cal"><div class="hd"><h1>강릉 2박 3일</h1><p>1월 15일부터 17일까지, 2명, 자가용. 서울역에서 편도 약 3시간 22분(추정)</p></div><div class="wrap"><div class="grid" id="grid"></div></div></section>
+<aside class="side"><div id="map"></div><div class="det" id="det"></div><div class="bud num" id="bud"></div></aside></main>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script><script src="data.js"></script><script src="base.js"></script>
+<script>
+const H = 64, S = 540, y = (m) => (m - S) / 60 * H, at = (a, b) => `top:${y(a)}px;height:${Math.max(y(b) - y(a) - 2, 12)}px`;
+let day = 1;
+$('#grid').innerHTML = '<div class="corner"></div>' + [1, 2, 3].map((d) => `<button class="top num" data-d="${d}" style="--c:${COLOR[d]}"><b>${d}일차</b><span>${DATE[d]}</span><span>${won(sum(dayOf(d), (s) => s.cost) + sum(D.legs.filter((l) => l.group === String(d) || (l.group === 'go' && d === 1) || (l.group === 'back' && d === 3)), (l) => l.cost))}</span></button>`).join('')
+  + `<div class="hours num">${Array.from({length: 13}, (_, i) => `<span style="top:${i * H}px">${i + 9}시</span>`).join('')}</div>` + [1, 2, 3].map((d) => {
+    const stops = dayOf(d), legs = legsOf(d); let html = '';
+    if (d === 1) html += `<div class="way num" style="${at(540, 742)}"><b>서울역에서 강릉으로</b><br>${how(legsOf('go')[0])}<br>${won(legsOf('go')[0].cost)}</div>`;
+    stops.forEach((s, n) => {
+      const a = min(s.start), leg = legs[d === 1 ? n - 1 : n], b = s.domain === 'hotels' ? 1320 : min(s.end), prev = stops[n - 1];
+      if (leg) html += `<div class="mv num" style="${at(a - leg.min, a)}">${y(leg.min + S) >= 12 ? how(leg).split(',')[0] : ''}</div>`;
+      if (prev && leg && a - leg.min - min(prev.end) >= 45) html += `<button class="free" style="${at(min(prev.end) + 4, a - leg.min - 2)}">빈 시간 ${dur(a - leg.min - min(prev.end))}<br>채울 곳 추천받기</button>`;
+      html += `<button class="ev num ${s.domain}" data-i="${s.i}" style="${at(a, b)}"><span><b>${esc(s.name)}</b><small>${s.start}${s.domain === 'hotels' ? ' 도착' : '–' + s.end}, ${KIND[s.domain]}</small>${b - a >= 80 ? `<small>${price(s)}</small>` : ''}</span>${b - a >= 80 ? img(s) : ''}</button>`;
+    });
+    if (d === 3) html += `<div class="way num" style="${at(750, 952)}"><b>강릉에서 서울역으로</b><br>${how(legsOf('back')[0])}<br>${won(legsOf('back')[0].cost)}</div>`;
+    return `<div class="col" style="--c:${COLOR[d]}">${html}</div>`;
+  }).join('');
+const map = makeMap('map', {pick: (i) => pick(i), pad: 44});
+$('#bud').innerHTML = `<b>${won(left)} 남음</b><p>${won(D.trip.budget_krw)} 중 ${won(D.cost)} 사용</p><div class="bar"><i style="width:${D.cost / D.trip.budget_krw * 100}%"></i></div>`;
+function focus(d) { if (d !== day) { day = d; map.show([String(d)]); } $$('.top').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.d === day)); }
+function pick(i) {
+  const s = D.items[i]; focus(s.day); map.mark(i);
+  $$('.ev').forEach((b) => b.classList.toggle('on', +b.dataset.i === i));
+  $('#det').innerHTML = img(s) + `<h2>${esc(s.name)}</h2><p class="k num">${s.day}일차 ${s.start}${s.domain === 'hotels' ? ' 도착' : '–' + s.end}, ${KIND[s.domain]}, ${price(s)}</p><p>${esc(s.reason)}</p><p class="k">${esc(s.info.address)}</p><p><a href="${nav(s)}" target="_blank" rel="noopener">카카오맵 길찾기</a><a href="${esc(s.source_url)}" target="_blank" rel="noopener">출처</a></p>`;
+  $('#det').scrollTop = 0;
+}
+$('#grid').onclick = (e) => { const t = e.target.closest('.top'), v = e.target.closest('.ev'); if (t) focus(+t.dataset.d); if (v) pick(+v.dataset.i); };
+pick(1);
+</script></body></html>

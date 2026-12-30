@@ -155,10 +155,13 @@ def test_failed_plan_sends_no_rows():
         server.server_close()
 
 
-def test_small_screen_hides_the_before_row_of_a_proposal(base):
+def test_plan_shows_the_timetable_once_beside_the_map_with_a_color_per_leg(base):
     with urllib.request.urlopen(base + "/") as response:
         page = response.read().decode()
-    assert ".track.was" in page  # .track의 display:grid보다 앞서야 숨는다
+    assert '<section id="list"' in page and page.index('id="list"') < page.index('id="map"')
+    assert 'id="grid"' not in page and 'id="rows"' not in page  # 같은 일정을 두 번 보여 주지 않는다
+    colors = re.findall(r"#[0-9a-f]{6}", re.search(r"LEG_COLORS = \[(.*?)\]", page)[1])
+    assert len(set(colors)) == len(colors) >= 8
 
 
 def test_home_shows_the_title_and_start_button_then_the_first_question(base):

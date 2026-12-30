@@ -11,6 +11,9 @@ class TravelState(TypedDict, total=False):
     constraints: dict
     missing: list[str]
     confirmed: bool  # 모은 조건을 요약해 보여 주고 이대로 짜도 된다는 답을 받았는가
+    suggest: dict | None  # 추천해 달라고 한 것 {kind, wants}
+    suggestions: list[dict]  # 이번에 보여 줄 추천 카드
+    suggested: list[str]  # 이미 추천한 곳의 이름. 또 물으면 다른 곳을 보여 준다
     question: str  # 대화 에이전트가 쓴, 사용자에게 보낼 말
     clarify_count: int
     api_report: dict  # 무료 API 결과 {kept, dropped, note}

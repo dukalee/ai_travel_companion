@@ -34,7 +34,9 @@ def main(argv=None, llm=None, ask=input) -> int:
     with get_usage_metadata_callback() as usage:
         result = graph.invoke({"request": args.request}, config)
         while "__interrupt__" in result:
-            answer = ask(f'{result["__interrupt__"][0].value["question"]}\n> ')
+            asked = result["__interrupt__"][0].value
+            cards = "".join(f'\n- {p["name"]}: {p["what"]} ({p["address"] or "주소 확인 필요"}). {p["reason"]}' for p in asked["suggestions"])
+            answer = ask(f'{asked["question"]}{cards}\n> ')
             result = graph.invoke(Command(resume=answer), config)
 
     print(result["response"])

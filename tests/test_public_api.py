@@ -15,7 +15,7 @@ INTRO = {12: {"usetime": "09:00~18:00", "restdate": "연중무휴"},
 
 
 class Portal:
-    """관광공사, 행정안전부, 카카오를 흉내 낸다."""
+    """관광공사, 행정안전부를 흉내 낸다."""
 
     def __init__(self, listed=20, intro=None, closed=(), broken=()):
         self.listed, self.intro, self.closed, self.broken, self.calls = listed, {**INTRO, **(intro or {})}, closed, broken, []
@@ -25,14 +25,13 @@ class Portal:
         self.calls.append((op, params))
         if op in self.broken:
             raise api.ApiError("HTTP 500")
-        if op == "keyword.json":
-            return {"documents": [{"place_name": params["query"].split(" ", 1)[1], "x": "128.88", "y": "37.76"}]}
         kind = params.get("contentTypeId")
         if op == "info_v2":
+            assert len(params["cond[OPN_ATMY_GRP_CD::EQ]"]) == 7  # 지자체 코드가 없으면 실제 API는 늘 0건을 준다
             name = params["cond[BPLC_NM::LIKE]"]
             rows = [{"BPLC_NM": name, "SALS_STTS_NM": "폐업", "CLSBIZ_YMD": "20250101"}] if name in self.closed else []
         elif op in ("locationBasedList2", "searchKeyword2"):
-            rows = [{"contentid": f'{kind}{n}{params.get("keyword", "")}', "contenttypeid": str(kind), "title": (params.get("keyword", "") + f" 공공{kind}-{n}").strip(), "firstimage": "x",
+            rows = [{"contentid": f'{kind}{n}{params.get("keyword", "")}', "contenttypeid": str(kind), "title": (params.get("keyword", "") + f" 공공{kind}-{n}").strip(), "firstimage": "x", "addr1": "부산광역시 해운대구 1",
                      "mapx": str(128.87 + n * 0.004), "mapy": str(37.75 + n * 0.004)} for n in range(self.listed)]
         elif op == "detailIntro2":
             rows = [self.intro[kind]]
@@ -90,7 +89,7 @@ def test_second_round_goes_straight_to_web_search(portal):
     log = []
     run(FakeLLM(TRIP, research=lambda job: good_research({**job, "count": 1})), log=log)
     assert [e["node"] for e in log].count("free_api") == 1
-    assert [c[0] for c in fake.calls].count("locationBasedList2") == 5  # 관광지는 두 유형
+    assert [c[0] for c in fake.calls].count("locationBasedList2") == 7  # 관광지는 두 유형이고, 체험은 관광지 유형에서도 찾는다
 
 
 def test_closed_restaurants_are_dropped(portal):
@@ -105,15 +104,6 @@ def test_failed_closure_check_is_reported_not_hidden(portal):
     _, result = run(FakeLLM(TRIP, research=good_research))
     assert result["violations"] == []
     assert "폐업 확인 실패 (HTTP 500)" in result["api_report"]["note"]
-
-
-def test_kakao_location_is_used_but_never_saved(monkeypatch, research_dir):
-    monkeypatch.setattr(api, "_get", Portal())
-    monkeypatch.setenv("KAKAO_REST_API_KEY", "k")
-    _, result = run(FakeLLM({**TRIP, "destination": "강릉"}, research=lambda job: [
-        {**p, "lat": 37.75, "lon": 128.87, "location_estimated": True} for p in good_research(job)]))
-    assert {p["lat"] for p in result["pool"]} == {37.76} and not any(p["location_estimated"] for p in result["pool"])
-    assert "37.76" not in "".join(p.read_text("utf-8") for p in research_dir.glob("*.json"))
 
 
 @pytest.mark.parametrize("text, expected", [

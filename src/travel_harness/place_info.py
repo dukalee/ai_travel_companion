@@ -1,16 +1,14 @@
 """일정에서 누른 장소의 자세한 정보. 여행 그래프와 따로 돌아서, 보는 동안에도 대화와 수정안은 그대로다.
 
-에이전트가 웹에서 찾고(agents/details.py), 실제로 조회한 페이지가 근거인 항목만 남긴다. 결과는 RESEARCH_TTL_DAYS일 동안 다시 쓴다.
-사진은 파일로 저장하지 않고, 출처 페이지가 공유용으로 내건 대표 이미지의 주소만 남긴다.
+한국관광공사 자료가 있으면 그것을 쓴다(모델을 부르지 않는다). 없으면 에이전트(agents/details.py)가 저장된 출처 페이지를 읽거나,
+웹 검색을 켰을 때는 웹에서 찾는다. 실제로 연 페이지가 근거인 항목만 남긴다. 결과는 RESEARCH_TTL_DAYS일 동안 다시 쓴다.
+사진은 파일로 저장하지 않고 주소만 남긴다.
 """
 import hashlib
 import html
-import ipaddress
 import json
 import re
-import socket
 import threading
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import TypedDict
@@ -18,14 +16,14 @@ from urllib.parse import urljoin, urlsplit
 
 from langgraph.graph import END, START, StateGraph
 
-from . import tools
+from . import config, public_api, tools, webpage
 from .agents import details
 from .config import RESEARCH_TTL_DAYS
+from .webpage import read as _read
 
 PROOF = {"address": ("address",), "summary": ("summary",), "items": ("items", "price"), "price_note": ("price", "items"),
          "review_summary": ("reviews",)}
 NOT_A_PHOTO = re.compile(r"logo|default|favicon|icon|/seo/|og[_-]?image\.|sns|share|noimg|no_image", re.I)
-MAX_PAGE = 600_000
 MAX_PHOTOS = 8
 
 
@@ -44,33 +42,6 @@ def _saved(path) -> dict | None:
         return None
     record = json.loads(path.read_text(encoding="utf-8"))
     return record if record["looked_at"] >= (date.today() - timedelta(days=RESEARCH_TTL_DAYS)).isoformat() else None
-
-
-def _public(url: str) -> bool:
-    """웹의 공개 주소인지. 조사 결과에 섞인 주소로 내 컴퓨터나 공유기에 접속하지 않게 한다."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return False
-    try:
-        return all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(parts.hostname, None))
-    except (OSError, ValueError):
-        return False
-
-
-class _PublicOnly(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, newurl) if _public(newurl) else None
-
-
-def _read(url: str) -> str:
-    if not _public(url):
-        return ""
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; travel-planner/1.0)"})
-    try:
-        with urllib.request.build_opener(_PublicOnly).open(request, timeout=6) as response:
-            return response.read(MAX_PAGE).decode("utf-8", "replace")
-    except (OSError, ValueError):
-        return ""
 
 
 def _cover(page: str, url: str) -> str | None:
@@ -116,32 +87,71 @@ def verified(found: dict, urls: list[str]) -> dict:
     opened = {tools._url_key(u): u for u in urls}
     pages = {tools._url_key(p["url"]): {**p, "url": opened[tools._url_key(p["url"])]} for p in found["pages"] if tools._url_key(p["url"]) in opened}
     proven = {topic for p in pages.values() for topic in p["about"]}
-    kept = {k: found[k] if proven & set(topics) else ([] if k == "items" else None) for k, topics in PROOF.items()}
+    kept = {k: found.get(k) if proven & set(topics) else ([] if k == "items" else None) for k, topics in PROOF.items()}
     kept["items"] = [i for i in kept["items"] if i["price_krw"] is None or i["price_krw"] >= 0][:6]
     return {**kept, "pages": list(pages.values())}
 
 
+def _public_data(city: str, place: dict) -> dict | None:
+    """한국관광공사 자료. 키가 없거나 조회하지 못하면 None."""
+    if not public_api.has_tour():
+        return None
+    saved = next((p for p in tools.search_places(city, place["domain"]) if p["id"] == place["place_id"]), {})
+    try:
+        return public_api.about(city, {**place, **{k: saved[k] for k in ("content_id",) if saved.get(k)}})
+    except (public_api.ApiError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _look_up(llm, city: str, place: dict) -> dict:
+    if not config.WEB_SEARCH_ON:
+        if found := _public_data(city, place):
+            return found
+        url = place.get("source_url") or ""
+        texts = webpage.texts(url) if url and url != public_api.TOUR_PAGE else {}
+        if not texts:
+            return {**verified({"pages": []}, []), "photos": []}
+        found, urls = details.look_up(llm, city, place, texts)
+    else:
+        found, urls = details.look_up(llm, city, place)
+    info = verified(found.model_dump(), urls)
+    return {**info, "photos": photos(info["pages"], place["name"])}
+
+
+_busy, _guard = {}, threading.Lock()
+
+
+def _record(city: str, place: dict, find) -> dict:
+    """저장해 둔 정보. 없으면 find()로 찾아 저장한다."""
+    path = _file(city, place)
+    with _guard:
+        lock = _busy.setdefault(path, threading.Lock())
+    with lock:  # 같은 곳을 연달아 눌러도 한 번만 조사한다
+        if record := _saved(path):
+            return record
+        info = find() or {"pages": [], "photos": []}
+        record = {**info, "looked_at": date.today().isoformat()}
+        if info["pages"]:  # 근거를 하나도 못 찾았으면 다음에 다시 찾는다
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_suffix(".tmp")
+            part.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+            part.replace(path)
+        return record
+
+
+def covers(city: str, places: list[dict]) -> dict[str, str]:
+    """시간표에 넣을 사진 {place_id: 주소}. 저장된 정보와 관광공사 자료만 쓰고 모델은 부르지 않는다."""
+    places = list({p["place_id"]: p for p in places}.values())
+    with ThreadPoolExecutor(4) as pool:
+        found = pool.map(lambda p: _record(city, p, lambda: _public_data(city, p)), places)
+        return {p["place_id"]: info["photos"][0]["image"] for p, info in zip(places, found) if info.get("photos")}
+
+
 def build(llm):
     """장소 하나를 받아 정보를 돌려주는 작은 그래프."""
-    busy, guard = {}, threading.Lock()
-
     def place_info(state: InfoState):
         city, place = state["city"], state["place"]
-        path = _file(city, place)
-        with guard:
-            lock = busy.setdefault(path, threading.Lock())
-        with lock:  # 같은 곳을 연달아 눌러도 한 번만 조사한다
-            if record := _saved(path):
-                return {"info": record}
-            found, urls = details.look_up(llm, city, place)
-            info = verified(found.model_dump(), urls)
-            record = {**info, "photos": photos(info["pages"], place["name"]), "looked_at": date.today().isoformat()}
-            if info["pages"]:  # 근거를 하나도 못 찾았으면 다음에 다시 찾는다
-                path.parent.mkdir(parents=True, exist_ok=True)
-                part = path.with_suffix(".tmp")
-                part.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-                part.replace(path)
-            return {"info": record}
+        return {"info": _record(city, place, lambda: _look_up(llm, city, place))}
 
     g = StateGraph(InfoState)
     g.add_node("place_info", place_info)

@@ -6,9 +6,9 @@ from . import tools
 
 MEALS = {tools.LUNCH_FROM: "점심", tools.DINNER_FROM: "저녁"}
 FACTS = ("id", "domain", "name", "price_krw", "price_estimated", "price_unknown", "duration_min", "tags", "matches", "reason", "rating",
-         "rating_count", "stay_kind", "stars", "capacity")
+         "rating_count", "stay_kind", "stars", "capacity", "in_area")
 TOPICS = ("purpose", "pace", "party_size", "companions", "transport", "want_to_do", "want_to_eat", "meal_requests", "avoid",
-          "want_to_stay", "stay_kind", "stay_min_stars", "must_visit", "budget_krw")
+          "want_to_stay", "stay_kind", "stay_min_stars", "must_visit", "areas", "budget_krw")
 NEAR = 5
 
 

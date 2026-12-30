@@ -26,9 +26,15 @@ def test_budget_never_drops_the_named_place():
     assert result["violations"] == [] and "x01" in visited(result)
 
 
-def test_unknown_named_place_is_reported():
-    _, result = run(FakeLLM({**FULL, "must_visit": ["없는 놀이공원"]}))
-    assert "없는 놀이공원" in result["response"]
+def test_named_place_without_data_is_left_out_and_told():
+    _, result = run(FakeLLM({**FULL, "must_visit": ["없는 놀이공원", "유람선"]}))
+    assert result["violations"] == [] and "x02" in visited(result)  # 나머지로 일정을 짠다
+    assert result["constraints"]["not_found"] == ["없는 놀이공원"] and "위치나 영업시간을 확인하지 못해 뺀 곳: 없는 놀이공원" in result["response"]
+
+
+def test_named_place_that_exists_but_does_not_fit_still_fails_with_the_reason():
+    _, result = run(FakeLLM({**FULL, "budget_krw": 1000, "must_visit": ["유람선"]}))
+    assert "itinerary" in result and result["violations"] and not result["constraints"]["not_found"]
 
 
 def test_unknown_city_lists_supported_cities():

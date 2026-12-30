@@ -21,17 +21,19 @@ from . import open_data, tools
 TOUR = "https://apis.data.go.kr/B551011/KorService2"
 TOUR_PAGE = "https://www.data.go.kr/data/15101578/openapi.do"  # 장소의 출처로 남긴다
 LICENCE = "https://apis.data.go.kr/1741000/general_restaurants_v2/info_v2"
-TYPES = {"attractions": (12, 14), "restaurants": (39,), "hotels": (32,), "activities": (28,)}
+TYPES = {"attractions": (12, 14, 38), "restaurants": (39,), "hotels": (32,), "activities": (28,)}
 DOMAIN_OF = {str(t): d for d, types in TYPES.items() for t in types}
-STAY_MIN = {12: 90, 14: 90, 28: 120, 32: 0, 39: 60}  # API에 없는 값. 유형별로 정한 체류 시간
-HOURS = {12: "usetime", 14: "usetimeculture", 28: "usetimeleports", 39: "opentimefood"}
-REST = {12: "restdate", 14: "restdateculture", 28: "restdateleports", 39: "restdatefood"}
+SHOPS, MARKET = 38, "SH06"  # 쇼핑 유형에서는 전통시장만 쓴다
+STAY_MIN = {12: 90, 14: 90, 28: 120, 32: 0, 38: 90, 39: 60}  # API에 없는 값. 유형별로 정한 체류 시간
+HOURS = {12: "usetime", 14: "usetimeculture", 28: "usetimeleports", 38: "opentime", 39: "opentimefood"}
+REST = {12: "restdate", 14: "restdateculture", 28: "restdateleports", 38: "restdateshopping", 39: "restdatefood"}
 FEE = {14: "usefee", 28: "usefeeleports"}
 RADIUS_M = 20000
 WORKERS = 6
 GAP = 0.06  # 호출 사이의 간격(초). 공공데이터포털은 초당 호출 수를 제한한다
 TRIES = 3
 LISTED = 300
+AREA_SEEN = 6  # 가고 싶다고 한 동네마다 상세를 보는 곳
 HOTELS_SEEN = 30  # 요금을 적어 둔 숙소가 넷에 하나쯤이라 넉넉히 본다
 # 관광공사 분류(lclsSystm)의 앞부분 → 태그. 긴 것이 먼저 맞는다
 CLASS_TAGS = {"FD01": ["korean", "food"], "FD0201": ["chinese", "food"], "FD0202": ["japanese", "food"], "FD0203": ["western", "food"],
@@ -64,7 +66,7 @@ def _get(url: str, params: dict) -> dict:
         except urllib.error.HTTPError as exc:
             # 초당 제한에 걸렸을 때만 잠시 쉬었다가 다시 부른다. 하루 한도를 다 썼으면 다시 불러도 소용없다
             if exc.code != 429 or not left or b"PER_SECOND" not in exc.read():
-                raise ApiError(f"HTTP {exc.code}") from None
+                raise ApiError("오늘 조회 한도를 넘음" if exc.code == 429 else f"HTTP {exc.code}") from None
             time.sleep(1.1)
         except OSError as exc:
             raise ApiError(type(exc).__name__) from None
@@ -169,6 +171,39 @@ def _domain(row: dict) -> str:
     return "activities" if domain == "attractions" and _class(row).startswith(("EX", "LS")) else domain
 
 
+def _usable(row: dict) -> bool:
+    """우리가 쓰는 유형인지. 매장과 쇼핑몰은 빼고 전통시장만 관광지로 본다."""
+    kind = str(row.get("contenttypeid"))
+    return kind in DOMAIN_OF and (kind != str(SHOPS) or _class(row).startswith(MARKET))
+
+
+def _named(name: str, city: str, center: dict | None) -> dict | None:
+    """이름으로 찾은 한 곳. 여행지 가까이에 있고 이름이 똑같은 곳이 먼저다."""
+    def rank(row):
+        near = not center or row.get("mapx") and tools.distance_km({"lat": float(row["mapy"]), "lon": float(row["mapx"])}, center) <= RADIUS_M / 1000
+        title = _plain(row["title"]).replace(" ", "")
+        return not near, name.replace(" ", "") not in (title, title.removeprefix(city))
+    return min((r for r in _tour("searchKeyword2", keyword=name, numOfRows=20) if tools.is_named(_plain(r["title"]), name) and _usable(r)), key=rank, default=None)
+
+
+def locate(name: str, city: str, center: dict) -> dict:
+    """말한 이름이 장소인지 동네인지 자료로 알아본다. {place: 똑같은 이름의 장소가 있는가, starts: 그 이름으로 시작하는 볼거리가 있는가,
+    area: 그 이름이 든 가게와 숙소가 모인 곳의 위치}"""
+    word, near = name.replace(" ", ""), []
+    for r in _tour("searchKeyword2", keyword=name, numOfRows=100):
+        if r.get("mapx"):
+            at = {"lat": float(r["mapy"]), "lon": float(r["mapx"])}
+            title = _plain(r["title"]).replace(" ", "")
+            if word in title and tools.distance_km(at, center) <= RADIUS_M / 1000:
+                near.append((r, title, at))
+    area = {k: round(median(at[k] for _, _, at in near), 5) for k in ("lat", "lon")} if near else None
+    around = [r for r, _, at in near if tools.distance_km(at, area) <= tools.AREA_KM]
+    shops = sum(str(r.get("contenttypeid")) in ("32", "38", "39") for r in around)
+    return {"place": any(_usable(r) and word in (t, t.removeprefix(city)) for r, t, _ in near),
+            "starts": any(_usable(r) and t.removeprefix(city).startswith(word) and _domain(r) in tools.SIGHTS for r, t, _ in near),
+            "area": area if shops >= 3 and len(around) >= 0.6 * len(near) else None}
+
+
 def _core(wish: str) -> str:
     """'패러글라이딩 체험'은 '패러글라이딩'으로 찾는다."""
     return re.sub(r"\s+체험$", "", wish.strip())
@@ -219,6 +254,9 @@ def _detail(row: dict, domain: str, city: str = "", wishes=()) -> dict:
         place["matches"] = _fits(wishes, f'{said} {place["menu"]}')
         return place
     place["matches"] = _fits(wishes, said)
+    if kind == SHOPS:  # 시장은 입장료가 없다
+        place["price_krw"] = 0
+        return place
     place["price_krw"] = read_fee(intro.get(FEE.get(kind, "")))
     if place["price_krw"] is None:
         rows = _tour("detailInfo2", **ids, numOfRows=50)
@@ -229,24 +267,30 @@ def _detail(row: dict, domain: str, city: str = "", wishes=()) -> dict:
 
 def _listed(city: str, center: dict | None, job: dict) -> list[dict]:
     if job["domain"] == "must_visit":
-        rows = [next((r for r in _tour("searchKeyword2", keyword=name, numOfRows=20)
-                      if tools.is_named(_plain(r["title"]), name) and str(r.get("contenttypeid")) in DOMAIN_OF), None)
-                for name in job["names"]]
+        rows = [_named(name, city, center) for name in job["names"]]
         return [r for r in rows if r]
     wished, rows = [], []
     for wish in job.get("wishes", []):  # 전국에서 이름으로 찾은 뒤 이 지역 것만 남긴다
         for kind in TYPES["restaurants"] if job["domain"] == "restaurants" else TYPES["activities"] + TYPES["attractions"]:
-            near = [r for r in _tour("searchKeyword2", keyword=_core(wish), contentTypeId=kind, numOfRows=100) if center and r.get("mapx")
+            near = [r for r in _tour("searchKeyword2", keyword=_core(wish), contentTypeId=kind, numOfRows=100) if center and r.get("mapx") and _usable(r)
                     and tools.distance_km({"lat": float(r["mapy"]), "lon": float(r["mapx"])}, center) <= RADIUS_M / 1000]
             wished += near[:3]
+    for area in job.get("areas", []):  # 가고 싶다고 한 동네 안의 관광지와 체험. 먼저 등록된 대표적인 곳부터
+        near = []
+        for kind in (12, 14, 28):
+            near += _tour("searchKeyword2", keyword=area["name"], contentTypeId=kind, numOfRows=100) if area.get("lat") is None else \
+                _tour("locationBasedList2", mapX=area["lon"], mapY=area["lat"], radius=round(tools.AREA_KM * 1000), arrange="E", contentTypeId=kind, numOfRows=100)
+        near = [r for r in near if r.get("mapx") and _usable(r)]
+        wished += sorted(near, key=lambda r: (not r.get("firstimage"), int(re.sub(r"\D", "", r["contentid"]) or 0)))[:AREA_SEEN]
     # 체험은 관광지 유형에도 올라와 있다
-    for kind in TYPES[job["domain"]] + (TYPES["attractions"] if job["domain"] == "activities" else ()):
+    for kind in TYPES[job["domain"]] + ((12, 14) if job["domain"] == "activities" else ()):
+        only = {"lclsSystm1": MARKET[:2], "lclsSystm2": MARKET} if kind == SHOPS else {}
         if center:
             rows += _tour("locationBasedList2", mapX=center["lon"], mapY=center["lat"], radius=RADIUS_M,
-                          arrange="E", contentTypeId=kind, numOfRows=LISTED)
+                          arrange="E", contentTypeId=kind, numOfRows=LISTED, **only)
         else:
-            rows += _tour("searchKeyword2", keyword=city, contentTypeId=kind, numOfRows=LISTED)
-    rows = [r for r in rows if str(r.get("contenttypeid")) in DOMAIN_OF and _domain(r) == job["domain"] and not _class(r).startswith(NOT_A_MEAL)]
+            rows += _tour("searchKeyword2", keyword=city, contentTypeId=kind, numOfRows=LISTED, **only)
+    rows = [r for r in rows if _usable(r) and _domain(r) == job["domain"] and not _class(r).startswith(NOT_A_MEAL)]
     have = [n.replace(" ", "") for n in [*job["exclude"], *job.get("skip", [])]]
     rows = [r for r in rows if _plain(r["title"]).replace(" ", "") not in have]
     # 하나씩 상세를 불러야 하므로 필요한 만큼만 본다. 관광공사 번호는 먼저 등록된 대표적인 곳일수록 작다. 같은 종류가 몰리지 않게 둘씩만 앞에 둔다
@@ -276,8 +320,9 @@ def tour_places(city: str, center: dict | None, jobs: list[dict]) -> dict:
                 except ApiError as exc:  # 한 곳을 못 불러도 나머지는 쓴다
                     failed.append(str(exc))
             with ThreadPoolExecutor(WORKERS) as pool:
-                places = list(pool.map(look, rows))
-            results[job["domain"]] = {"places": places, "sources": [TOUR_PAGE], "error": ""}
+                places = [p for p in pool.map(look, rows) if p]
+            # 모두 못 불렀을 때만 실패로 알린다
+            results[job["domain"]] = {"places": places, "sources": [TOUR_PAGE], "error": failed[0] if failed and not places else ""}
         except (ApiError, KeyError, TypeError, ValueError) as exc:
             reason = str(exc) if isinstance(exc, ApiError) else f"응답 형식이 다름({type(exc).__name__})"
             results[job["domain"]] = {"places": [], "sources": [], "error": reason}

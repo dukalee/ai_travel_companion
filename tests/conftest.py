@@ -1,6 +1,6 @@
 import pytest
 
-from travel_harness import config, public_api, roads, tools, webpage
+from travel_harness import config, public_api, roads, store, tools, webpage
 
 
 @pytest.fixture(autouse=True)
@@ -32,5 +32,6 @@ def no_roads(monkeypatch):
 @pytest.fixture(autouse=True)
 def research_dir(tmp_path, monkeypatch):
     """조사 결과를 실제 data/researched에 쓰지 않는다."""
-    monkeypatch.setattr(tools, "RESEARCH_DIR", tmp_path)
+    for module in (store, tools):
+        monkeypatch.setattr(module, "RESEARCH_DIR", tmp_path)
     return tmp_path

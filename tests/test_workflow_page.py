@@ -8,7 +8,7 @@ import pytest
 from langgraph.types import Command
 
 from travel_harness import graph as graph_module
-from travel_harness import public_api, tools, web
+from travel_harness import public_api, store, tools, web
 from travel_harness.graph import build_graph, run_config
 from travel_harness.spec import OPEN_FILES, WORKFLOW
 
@@ -49,12 +49,13 @@ def test_spec_lists_the_files_each_node_really_touches(monkeypatch):
     now, seen = threading.local(), {}
 
     def spy(name, label):
-        real = getattr(tools, name)
+        real = getattr(store, name)
 
         def wrapped(*args):
             seen.setdefault(now.node, set()).add(label or args[0])
             return real(*args)
-        monkeypatch.setattr(tools, name, wrapped)
+        for module in (store, tools):
+            monkeypatch.setattr(module, name, wrapped)
 
     spy("_rows", None)
     spy("_json", None)
@@ -145,7 +146,7 @@ def test_events_can_be_read_from_an_offset(base):
 def test_easy_view_explains_every_step_without_leaving_out_a_source():
     steps = {s["node"]: s for stage in WORKFLOW["easy"] for s in stage["steps"]}
     assert set(steps) == set(WORKFLOW["nodes"]) - {"start"}
-    names = {"OpenAI": "gpt-6-luna", "길찾기(OSRM)": "길찾기 서버", "관광공사": "한국관광공사 API", "행정안전부": "행정안전부 API"}
+    names = {"OpenAI": "gpt-6-luna", "길찾기(OSRM)": "길찾기 서버", "관광공사": "한국관광공사 API", "행정안전부": "행정안전부 API", "국토교통부": "국토교통부 API"}
     for name, step in steps.items():
         node, tools_used = WORKFLOW["nodes"][name], {t[0] for t in step["tools"]}
         assert {names[a] for a in node["apis"]} == tools_used - {"공식 홈페이지 열기"}, name
@@ -162,4 +163,19 @@ def test_the_api_functions_shown_are_the_ones_the_code_calls():
     assert set(re.findall(r'_tour\("(\w+)"', code)) == set(re.findall(r"\w+2\b", shown)) - {"general_restaurants_v2"}
     assert "general_restaurants_v2" in public_api.LICENCE
     for path in re.findall(r"data/open/\w+\.csv", shown):
-        assert (tools.DATA_DIR / path.removeprefix("data/")).exists(), path
+        assert (store.DATA_DIR / path.removeprefix("data/")).exists(), path
+
+
+def test_tools_shown_are_the_ones_each_step_really_calls():
+    """화면의 '도구'는 trace.use로 부르는 함수와 같아야 한다."""
+    root, called = Path(public_api.__file__).parent, {}
+    for path in root.rglob("*.py"):
+        for node, fn in re.findall(r'\buse\("(\w+)", (?:\w+\.)?(\w+)', path.read_text(encoding="utf-8")):
+            called.setdefault(node, set()).add(fn)
+    for node in re.findall(r'_learn_roads\("(\w+)"', (root / "nodes.py").read_text(encoding="utf-8")):
+        called.setdefault(node, set()).add("learn")
+    shown = {name: set(n["tools"]) for name, n in WORKFLOW["nodes"].items() if n["tools"]}
+    assert shown == called
+    assert set(WORKFLOW["tools"]) == set().union(*shown.values())
+    for file in {t[2] for t in WORKFLOW["tools"].values()}:
+        assert (root / file).exists(), file

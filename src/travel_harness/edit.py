@@ -205,6 +205,8 @@ class Draft:
         place = self.by_id[place_id]
         self.places = [p for p in self.places if p["id"] != place_id]
         self.c["must_visit"] = [w for w in self.c.get("must_visit", []) if not tools.is_named(place["name"], w)]
+        left = [self.by_id[i] for i in self.ids() if i != place["id"]]
+        self.c["areas"] = [a for a in self.c.get("areas", []) if not tools.in_area(place, a) or tools.area_sights(left, a)]
         for key in ("want_to_do", "want_to_eat"):
             self.c[key] = [w for w in self.c.get(key) or [] if not (tools.fulfils(place, w) and w in self.unmet(self.items))]
 

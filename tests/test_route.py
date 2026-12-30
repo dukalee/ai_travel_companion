@@ -1,7 +1,7 @@
 """식당 선택이 동선을 얼마나 돌아가게 하는지."""
 import pytest
 
-from travel_harness import tools
+from travel_harness import timetable, tools
 
 TRIP = {"destination": "이천", "start_date": "2027-01-09", "days": 2, "budget_krw": 1000000,
         "party_size": 2, "start_time": "09:00", "end_time": "21:00", "preferences": [],
@@ -35,7 +35,7 @@ def town(monkeypatch):
             hours[pid] = {"open": "11:00", "close": close, "closed_weekdays": []}
         for pid, weekday in closed:
             hours[pid]["closed_weekdays"] = [weekday]
-        monkeypatch.setattr(tools, "opening_hours", lambda: hours)
+        monkeypatch.setattr(timetable, "opening_hours", lambda: hours)
         trip = {**TRIP, "days": days, "start_time": "10:30", "end_time": end_time, "must_visit": []}
         items = tools.schedule(pool, trip, [])
         return [i["place_id"] for i in items]

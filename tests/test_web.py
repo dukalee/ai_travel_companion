@@ -74,6 +74,23 @@ def test_last_check_sends_the_whole_list_for_the_box():
     assert all(f"{name}: {value}" in asked["question"] for name, value in asked["facts"])  # 박스와 정리글이 같다
 
 
+def test_refreshed_app_can_read_the_whole_talk_again(base):
+    first, asked = post(base + "/api/trip", {"text": "가온시 1박 2일"})
+    thread_id = asked["thread_id"]
+    assert first[0]["thread_id"] == thread_id  # 첫 답이 오기 전에 새로고침해도 이어 볼 수 있다
+    second, _ = post(base + "/api/answer", {"thread_id": thread_id, "text": "20만원"})
+    read = lambda after: json.loads(urllib.request.urlopen(f"{base}/api/chat/{thread_id}?after={after}").read())
+    chat = read(0)
+    assert chat["busy"] is False
+    assert [e["text"] for e in chat["events"] if e["type"] == "me"] == ["가온시 1박 2일", "20만원"]
+    sent = [{k: v for k, v in e.items() if k != "at"} for e in chat["events"] if e["type"] != "me"]
+    assert sent == [*first, *second]  # 앱에 보낸 것과 순서까지 같다
+    assert read(len(chat["events"]))["events"] == []
+    with pytest.raises(urllib.error.HTTPError) as error:
+        urllib.request.urlopen(base + "/api/chat/nope")
+    assert error.value.code == 404
+
+
 def test_answer_without_pending_question_is_rejected(base):
     with pytest.raises(urllib.error.HTTPError) as error:
         post(base + "/api/answer", {"thread_id": "nope", "text": "x"})
@@ -101,7 +118,8 @@ def test_stream_reports_each_node_as_it_runs(base):
     assert {d for n, d in started if n == "domain_agent"} == {
         "attractions", "restaurants", "hotels", "activities"}
     assert sorted(started, key=str) == sorted(finished, key=str)
-    assert [n for n, _ in finished][-4:] == ["plan_route", "optimize_route", "validate", "write_itinerary"]
+    order = [n for n, _ in finished]
+    assert order[-5:-2] == ["plan_route", "optimize_route", "validate"] and set(order[-2:]) == {"write_itinerary", "transit_agent"}
     assert done["type"] == "response"
 
 
@@ -173,9 +191,17 @@ def test_plan_shows_the_timetable_once_beside_the_map_with_a_color_per_leg(base)
         page = response.read().decode()
     assert '<section id="list"' in page and page.index('id="list"') < page.index('id="map"')
     assert page.index('id="line"') < page.index('id="list"')  # 모든 날을 한눈에 보는 타임라인
+    assert '#line .row{' in page and not re.search(r'(?<!#line )(?<!\.picks )\.row\b[^{}]*\{', page)  # 타임라인 줄 높이가 추천 카드에 번지지 않게
     assert 'id="grid"' not in page and 'id="rows"' not in page  # 같은 일정을 두 번 보여 주지 않는다
     colors = re.findall(r"#[0-9a-f]{6}", re.search(r"LEG_COLORS = \[(.*?)\]", page)[1])
     assert len(set(colors)) == len(colors) >= 8
+
+
+def test_place_and_transport_details_open_over_the_map(base):
+    with urllib.request.urlopen(base + "/") as response:
+        page = response.read().decode()
+    side = re.search(r'<section class="mapside".*?</section>', page, re.S)[0]
+    assert 'id="place"' in side and "row.after(sheet)" not in page  # 시간표 안에 끼워 넣지 않는다
 
 
 def test_home_shows_the_title_and_start_button_then_the_first_question(base):
@@ -186,7 +212,7 @@ def test_home_shows_the_title_and_start_button_then_the_first_question(base):
     assert re.sub(r"<[^>]+>|\s+", " ", begin).split() == ["AI", "Travel", "Companion", "시작하기"]
     routes = json.loads(re.search(r"const ROUTES = (\[.*?\]);\n", page)[1])  # 길은 미리 받아 두어 열 때마다 길찾기 서버를 부르지 않는다
     assert len(routes) >= 5 and all(r["from"] != r["to"] and len(r["line"]) > 50 for r in routes)
-    assert "경로 FOSSGIS OSRM" in page[page.index("function titleMap"):page.index("const intro")]
+    assert "경로 FOSSGIS OSRM" in page[page.index("function titleMap"):page.index("let intro")]
     assert '<template id="opening">어디로 여행을 가실 예정이실까요?</template>' in page
     # 채팅창 맨 위에서 출발지와 도착지를 먼저 적는다
     chat = page[page.index('<section class="chat"'):]

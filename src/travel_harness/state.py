@@ -30,7 +30,10 @@ class TravelState(TypedDict, total=False):
     draft: dict | None  # 제약은 지켰지만 아쉬운 점이 있는 플래너의 안. 다시 짠 안이 더 나쁘면 이것을 쓴다
     itinerary: list[dict]
     cost_sum: int
+    transit: dict | None  # 구간마다 견준 지하철·버스·택시와 추천 {legs, note, cost, base, over}. 자가용이면 None
     unmet_wishes: list[str]  # 하고 싶은 것, 먹고 싶은 것 중 일정에 넣지 못한 것
+    cautions: list[str]  # 고쳐 봤지만 남은 아쉬운 점(늦은 시작, 비슷한 끼니)
+    alternatives: list[dict]  # 일정을 만들지 못했을 때, 바꾸면 되는 것 {text, say}
     violations: list[dict]
     retry_count: int
     response: str

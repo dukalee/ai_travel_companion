@@ -6,12 +6,12 @@ import urllib.request
 
 import pytest
 
-from travel_harness import config, open_data, place_info, public_api, roads, tools, webpage
+from travel_harness import names, config, open_data, place_info, public_api, roads, tools, transit, webpage
 from travel_harness import graph as graph_module
 from travel_harness.agents import homepage
 from travel_harness.graph import build_graph, run_config
 from travel_harness.schemas import PageFact
-from travel_harness.spec import OPEN_FILES, OSRM, PERMITS, TOUR, WORKFLOW
+from travel_harness.spec import BUS, OPEN_FILES, OSRM, PERMITS, TOUR, WORKFLOW
 
 from .fakes import FakeLLM, change, edit
 from .test_graph import run
@@ -177,8 +177,8 @@ def test_workflow_says_where_each_node_gets_its_information(monkeypatch):
             return real(*args, **kwargs)
         monkeypatch.setattr(module, name, wrapped)
     use_portal(monkeypatch, homepage_of=("28",), intro={28: {"usetimeleports": "10:00~18:00", "usefeeleports": "홈페이지 참조"}})
-    for module, name, label in ((roads, "learn", OSRM), (public_api, "tour_places", TOUR), (public_api, "drop_closed", PERMITS),
-                                (homepage, "read_pages", "공식 홈페이지"), (open_data, "stars", OPEN_FILES), (open_data, "meal_price", OPEN_FILES)):
+    for module, name, label in ((roads, "learn", OSRM), (names, "settle_names", TOUR), (public_api, "tour_places", TOUR), (public_api, "drop_closed", PERMITS),
+                                (homepage, "read_pages", "공식 홈페이지"), (open_data, "stars", OPEN_FILES), (open_data, "meal_price", OPEN_FILES), (transit, "compare", OPEN_FILES), (transit, "compare", BUS)):
         spy(module, name, label)
     logged = graph_module._logged
 
@@ -199,7 +199,7 @@ def test_workflow_says_where_each_node_gets_its_information(monkeypatch):
     monkeypatch.setattr(public_api, "read_fee", lambda text: None)
     graph_module.build_graph(FakeLLM({**TRIP, "destination": "여수"})).invoke({"request": "x"}, run_config("sources2"))
     said = {(name, label) for name, n in WORKFLOW["nodes"].items() if name != "end"
-            for label in [*n["apis"], *filter(None, [n["pages"]]), *n["files_in"]] if label in (OSRM, TOUR, PERMITS, OPEN_FILES, "공식 홈페이지")}
+            for label in [*n["apis"], *filter(None, [n["pages"]]), *n["files_in"]] if label in (OSRM, TOUR, PERMITS, BUS, OPEN_FILES, "공식 홈페이지")}
     assert seen - said == set() and said - seen <= {("verify_sources", OPEN_FILES)}  # 가격을 아는 식당이 없을 때만 읽는다
     assert not any("web_search" in n["tools"] for n in WORKFLOW["nodes"].values()) and not any(o.get("tools") for o in llm.options)
 

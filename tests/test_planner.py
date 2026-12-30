@@ -191,7 +191,7 @@ def test_a_lodging_wish_beats_a_name_shared_with_a_sight():
 
 def test_recommender_can_tell_that_a_saved_place_fulfils_a_wish():
     llm = FakeLLM({**ICHEON, "want_to_do": ["도자기 체험", "유명 관광지", "박물관 방문"]})
-    llm.judged = {"ic11": ["도자기 체험", "말하지 않은 것"]}
+    llm.judged = {"ic11": [("도자기 체험", "설봉공원"), ("박물관", "지어낸 근거"), ("말하지 않은 것", "설봉공원")]}
     _, result = run(llm)
     assert result["constraints"]["want_to_do"] == ["도자기 체험", "박물관"]
     assert result["unmet_wishes"] == [] and "ic11" in [i["place_id"] for i in result["itinerary"]]

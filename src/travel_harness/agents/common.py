@@ -45,18 +45,22 @@ def recommend(llm, agent, payload):
         return {"candidates": {domain: []}}
     base, extra = tools.TOP[domain]
     top = wanted["days"] * base + extra
+    areas = wanted.get("areas", [])
+    if areas:  # 거리는 코드가 재서 알려 준다
+        found = [{**p, "in_area": names} if (names := [a["name"] for a in areas if tools.in_area(p, a)]) else p for p in found]
     told = {k: v for k, v in wanted.items() if k not in ("center", "transfer") and v not in (None, "", [])}
     chosen = ask(llm, schemas.Picks, [
         ("system", f"{agent.RECOMMEND} want_to_do(하고 싶은 것)와 want_to_eat(먹고 싶은 것)에 맞는 곳을 먼저 둔다. "
                    "purpose(여행의 목적), companions(동행), avoid(피할 것)에 맞춘다. "
                    + ("want_to_eat이 없으면 평점(rating)이 높은 식당을 먼저 둔다. " if config.WEB_SEARCH_ON else "summary와 menu를 읽고 판단한다. ") +
+                   ("areas는 사용자가 가고 싶다고 한 동네다. in_area가 있는 곳(그 동네 안)을 먼저 둔다. " if areas else "") +
                    f"말하지 않은 것은 네 판단으로 추천한다. candidates에 있는 장소만 좋은 순서로 최대 {top}개 골라 id와 한 문장 추천 이유를 준다."),
         ("human", json.dumps({"domain": domain, "constraints": told, "wishes": tools.wishes_for(domain, wanted), "candidates": found}, ensure_ascii=False)),
     ], "domain_agent", domain)[0]
     picks, rejected = chosen.picks, set(chosen.rejected) if wanted.get("avoid") else set()
     by_id = {p["id"]: p for p in found if p["id"] not in rejected}
     wishes = set(wanted.get({"restaurants": "want_to_eat", "hotels": "want_to_stay"}.get(domain, "want_to_do")) or [])
-    ranked = {p.id: {**by_id[p.id], "reason": p.reason, "matches": [*by_id[p.id].get("matches", []), *(m for m in p.matches if m in wishes)]}
+    ranked = {p.id: {**by_id[p.id], "reason": p.reason, "matches": [*by_id[p.id].get("matches", []), *(m.wish for m in p.matches if m.wish in wishes and tools.says(by_id[p.id], m.evidence))]}
               for p in picks if p.id in by_id}
     if config.WEB_SEARCH_ON and domain == "restaurants" and not wanted.get("want_to_eat"):  # 음식을 맡겼으면 확인된 평점이 순서를 정한다
         ranked = {i: ranked[i] for i in sorted(ranked, key=lambda i: -(ranked[i].get("rating") or 0))}
@@ -66,8 +70,9 @@ def recommend(llm, agent, payload):
         if place["id"] not in rejected:
             ranked.setdefault(place["id"], {**place, "reason": ""})
     wished = tools.wish_picks(list(ranked.values()), wanted)
+    local = tools.must_ids(list(ranked.values()), {"areas": areas})
     order = sorted(ranked.values(), key=lambda p: (
         len(tools.stay_unmet(p, wanted)) if domain == "hotels" else 0,  # 숙소는 바란 것이 가장 많이 확인된 곳이 먼저다
-        not tools.must_have(p["name"], wanted), p["id"] not in wished))
+        not tools.must_have(p["name"], wanted), p["id"] not in wished | local))
     return {"candidates": {domain: [{**p, "top": n < top} for n, p in enumerate(order)]
                            + [{**p, "rejected": True} for p in found if p["id"] in rejected]}}

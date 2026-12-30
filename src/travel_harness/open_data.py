@@ -2,7 +2,7 @@
 import csv
 import re
 from functools import cache
-from statistics import quantiles
+from statistics import median, quantiles
 
 from .config import DATA_DIR
 
@@ -56,6 +56,26 @@ def stars(city: str, name: str, address: str = "") -> int | None:
         if key and same and city in row["주소"] and row["결정 등급"][:1].isdigit():
             return int(row["결정 등급"][0])
     return None
+
+
+def region(city: str, lat: float | None = None) -> str | None:
+    """fares.csv의 시도 이름. 모르면 None."""
+    if city == "광주" and (lat or 0) < 36:  # 경기 광주시가 아니라 광주광역시였던 곳
+        return "전남광주(광주)"
+    found = {r["region"]: r["name"] for r in _rows("local_codes.csv") if r["name"][:-1] == city or r["name"] == city or r["region"].startswith(city)}
+    if len(found) != 1:
+        return None
+    (name, _), = found.items()
+    if name.startswith("전남광주"):
+        return "전남광주(전남)"
+    return name[0] + name[2] if name[:2] in ("경상", "충청", "전라") else name[:2]
+
+
+def fares(city: str, lat: float | None = None) -> dict:
+    """그 지역의 어른 카드 기본요금 {subway, bus, taxi}. 지역을 모르면 전국 중간값."""
+    rows = _rows("fares.csv")
+    row = next((r for r in rows if r["region"] == region(city, lat)), {})
+    return {k: int(row.get(k) or median(int(r[k]) for r in rows if r[k])) for k in ("subway", "bus", "taxi")}
 
 
 def local_codes(city: str, address: str = "") -> list[str]:

@@ -71,10 +71,17 @@ def route_after_sources(state: TravelState):
 
 def route_after_validate(state: TravelState):
     if not state["violations"]:
-        return "write_itinerary"
+        # 설명과 교통편 비교는 서로의 결과가 필요 없어 동시에 한다
+        return ["write_itinerary"] if tools.by_car(state["constraints"]) else ["write_itinerary", "transit_agent"]
     if state.get("route"):
         return "plan_route"
     return "optimize_route" if state.get("retry_count", 0) <= MAX_REPLAN else "infeasible"
+
+
+def route_to_transit(state: TravelState):
+    """대중교통 여행이면 바뀐 일정의 구간마다 탈것을 견준다."""
+    unchanged = state.get("decision") == "reject"
+    return END if tools.by_car(state["constraints"]) or unchanged else "transit_agent"
 
 
 def run_config(thread_id: str) -> dict:
@@ -126,13 +133,14 @@ def build_graph(llm, log: list | None = None):
     g.add_edge("plan_route", "optimize_route")
     g.add_edge("optimize_route", "validate")
     g.add_conditional_edges("validate", route_after_validate,
-                            ["write_itinerary", "plan_route", "optimize_route", "infeasible"])
+                            ["write_itinerary", "transit_agent", "plan_route", "optimize_route", "infeasible"])
     g.add_edge("write_itinerary", END)
+    g.add_edge("transit_agent", END)
     g.add_edge("infeasible", END)
     # 완성된 일정을 대화로 고치는 길
     g.add_conditional_edges("edit_request", route_after_edit, ["free_api", "revise", "apply_edit", "suggest", END])
     g.add_conditional_edges("revise", lambda state: "propose" if state["proposal"] else END, ["propose", END])
     g.add_edge("propose", "confirm")
     g.add_edge("confirm", "apply_edit")
-    g.add_edge("apply_edit", END)
+    g.add_conditional_edges("apply_edit", route_to_transit, ["transit_agent", END])
     return g.compile(checkpointer=InMemorySaver())

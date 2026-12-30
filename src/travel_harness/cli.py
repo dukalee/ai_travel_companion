@@ -7,6 +7,7 @@ import uuid
 from langchain_core.callbacks import get_usage_metadata_callback
 from langgraph.types import Command
 
+from . import transit
 from .config import MODEL, load_env
 from .graph import build_graph, run_config
 
@@ -40,6 +41,8 @@ def main(argv=None, llm=None, ask=input) -> int:
             result = graph.invoke(Command(resume=answer), config)
 
     print(result["response"])
+    if result.get("transit"):
+        print(transit.render(result["transit"]))
     print("\n--- 실행 기록 ---")
     for entry in log:
         print(f'{entry["node"]:<16}{entry["seconds"]:>8.3f}s {entry["error"] or ""}')

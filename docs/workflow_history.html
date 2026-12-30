@@ -6,7 +6,7 @@
 .page{width:297mm;height:210mm;padding:13mm 15mm 12mm;break-after:page;position:relative;overflow:hidden}.page:last-child{break-after:auto}
 h1{font-size:25pt;line-height:1.25;margin:0 0 3mm;letter-spacing:-.5px}h2{font-size:16pt;margin:0 0 2mm;letter-spacing:-.3px}h3{font-size:11.5pt;margin:0 0 1.5mm}p{margin:0 0 2mm}.lead{font-size:11pt;color:#46566a;max-width:240mm;margin-bottom:5mm}.dim{color:#66768a}
 .foot{position:absolute;left:15mm;right:15mm;bottom:6mm;font-size:8pt;color:#8492a3;display:flex;justify-content:space-between}
-table{border-collapse:collapse;width:100%;font-size:9pt;line-height:1.4}th{text-align:left;color:#5b6b7e;font-weight:600;border-bottom:1.5px solid #1d2733;padding:1.3mm 2mm}td{border-bottom:1px solid #dfe5ec;padding:1.05mm 2mm;vertical-align:top}td:first-child{font-weight:600;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:9pt;line-height:1.4}th{text-align:left;color:#5b6b7e;font-weight:600;border-bottom:1.5px solid #1d2733;padding:1.3mm 2mm}td{border-bottom:1px solid #dfe5ec;padding:1.05mm 2mm;vertical-align:top}td:first-child{font-weight:600;white-space:nowrap}.page:first-child td{padding-block:.6mm}
 .tag{display:inline-block;font-size:8pt;font-weight:600;border-radius:3px;padding:0 1.6mm;white-space:nowrap}.keep{background:#e9edf2;color:#4a5a6c}.add{background:#d3f0e6;color:#0c6b4e}.chg{background:#fdebc8;color:#85560a}
 .ver{display:grid;grid-template-columns:128mm 1fr;gap:7mm;height:86mm;padding-top:3mm;border-top:1.5px solid #1d2733}.ver+.ver{margin-top:4mm}.ver h2{display:flex;gap:3mm;align-items:baseline}.ver h2 i{font-style:normal;color:#1668c7}.ver h2 small{font-size:8.5pt;color:#66768a;font-weight:400;letter-spacing:0}.ver .row{display:grid;grid-template-columns:15mm 1fr;gap:2mm;margin-bottom:1.6mm;font-size:9.3pt;line-height:1.5}.ver .row b{color:#5b6b7e}.ver ul{margin:0;padding-left:4mm}.res{background:#f3f6f9;border-radius:4px;padding:1.5mm 2mm;margin-left:-2mm}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:9mm}svg{display:block;width:100%;height:auto}svg text{font-family:"Noto Sans KR","Malgun Gothic",sans-serif}.key{display:flex;gap:4mm;font-size:8.5pt;color:#46566a;align-items:center;margin:0 0 3mm}.key i{display:inline-block;width:4mm;height:3mm;border-radius:2px;margin-right:1.2mm;vertical-align:-1px;border:1.5px solid}
@@ -352,14 +352,56 @@ const VERSIONS=[
    "일하는 동안 지금 역이 빛나고, 끝난 실행은 처음부터 다시 볼 수 있다. 자세히 보기는 그대로 두었다.",
    "채팅창 맨 위에 출발지와 도착지를 적어야 대화가 열린다. 적은 뒤에는 한 줄로 남는다.",
    "읽은 정보를 한 줄 진행 막대로 줄였다. 누르면 펼쳐지고, 다 모이면 저절로 펼쳐져 이대로 일정 짜기 버튼이 나온다.",
-   "타이틀 화면을 바꿨다. 출발지와 목적지가 바뀌며 실제 도로가 그려지고, 바다 위에 제목이 놓인다."
+   "타이틀 화면을 바꿨다. 출발지와 목적지가 바뀌며 실제 도로가 그려지고, 바다 위에 제목이 놓인다.",
+   "새로고침해도 하던 대화와 일정이 그대로 이어진다."
   ],
   "r": "노선도의 선이 모두 실제 간선인지 테스트가 검사한다. 넓은 화면, 앱 옆 서랍, 휴대폰 폭에서 확인했다."
+ },
+ {
+  "id": "16",
+  "name": "구간마다 무엇을 탈지",
+  "when": "12-30",
+  "nodes": "constraints ask summarize clarify suggest check api research verify domain join plan optimize validate write transit infeasible edit revise propose confirm apply",
+  "loop": 1,
+  "mem": ["places.csv","hotels.csv","hours.json","user_preferences.json","관광공사 API","행정안전부 API","researched/*.json (30일)","agents/*.py 지시문","matches","출발지","성급","피할 곳","길찾기(OSRM)","장소 정보(30일)","착한가격업소","호텔 등급","공식 홈페이지","지자체 코드표","추천한 곳","시간표 사진","+지하철역 위치","+지역 교통 요금","+국토교통부 API"],
+  "add": "transit",
+  "chg": "",
+  "p": "대중교통이라고만 나오고 버스인지 지하철인지, 택시가 나은지 알 수 없었다. 요금은 어디서나 1,500원이었다.",
+  "c": [
+   "교통 에이전트를 더했다. 구간마다 지하철, 버스, 택시를 모두 보여 주고 무엇이 나은지와 까닭을 적는다.",
+   "길과 시간, 비용은 코드가 계산한다. 지하철은 전국 역 1,089개를 이은 노선망에서, 택시와 버스는 지역 기본요금과 도로 거리로 구한다.",
+   "시간표에 늦는 방법은 고르지 못하고, 예산을 넘으면 택시부터 덜어 낸다. 일정을 고치면 다시 견준다.",
+   "장소 정보와 교통편 비교는 지도 위 팝업으로 띄우고, 시간표에는 한 줄만 남겼다. 아래의 항목별 비용을 키웠다.",
+   "해운대처럼 동네 이름만 말해도 그 동네 안의 갈 곳을 찾아 적어도 한 곳을 넣는다.",
+   "앱 이름을 ATC로 정했다. 자갈치시장 같은 전통시장(관광공사 쇼핑 유형)도 찾는다.",
+   "꼭 갈 곳이 자료에 없으면 빼고 짠 뒤 알린다. 추천 에이전트는 메뉴와 소개도 근거로 삼고, 코드가 그 말이 자료에 있는지 확인한다."
+  ],
+  "r": "서울에서 부산 1박 2일을 실제로 만들어 확인했다. 버스 번호는 국토교통부 API를 활용 신청해야 나온다."
+ },
+ {
+  "id": "17",
+  "name": "스스로 고치고, 막히면 길을 알려 주기",
+  "when": "12-30",
+  "nodes": "constraints ask summarize clarify suggest check api research verify domain join plan optimize validate write transit infeasible edit revise propose confirm apply",
+  "loop": 1,
+  "mem": ["places.csv","hotels.csv","hours.json","user_preferences.json","관광공사 API","행정안전부 API","researched/*.json (30일)","agents/*.py 지시문","matches","출발지","성급","피할 곳","길찾기(OSRM)","장소 정보(30일)","착한가격업소","호텔 등급","공식 홈페이지","지자체 코드표","추천한 곳","시간표 사진","지하철역 위치","지역 교통 요금","국토교통부 API","+바로잡은 이름","+되는 방법"],
+  "add": "",
+  "chg": "check optimize infeasible transit",
+  "p": "제약은 지켰지만 둘째 날이 오후 1시에 시작하거나 횟집이 세 끼 이어졌다. 실패하면 무엇을 얼마나 바꿔야 하는지 알 수 없었다.",
+  "c": [
+   "일정 품질 검사: 늦은 시작, 갈 곳 없는 날, 비슷한 끼니를 코드가 찾아 고친다. 모델은 더 부르지 않는다.",
+   "이름 확인: 말한 이름이 장소인지 동네인지, 어디인지를 관광공사 자료로 바로잡는다.",
+   "대안 계산: 실패하면 예산, 날짜, 기간을 바꿔 실제로 짜 보고, 되는 안을 버튼으로 보여 준다. 누르면 앞의 대화를 이어 다시 짠다.",
+   "설명 쓰기와 교통편 비교를 동시에 한다.",
+   "workflow 화면에서 서브에이전트 10개와 도구 23개를 모양과 색, 명단으로 나누어 보여 준다.",
+   "tools.py를 일곱 파일로 나눴다. 하는 일은 그대로다."
+  ],
+  "r": "서울에서 부산 1박 2일 요청을 실제로 돌려 확인했다."
  }
 ];
 // 상자: [이름, 설명, x, y]. AI는 모델이 생각하는 상자
-const NODE={constraints:['조건 추출','LLM + 코드',0,24],ask:['대화로 묻기','LLM',224,24],summarize:['조건 확인','코드',112,24],plan:['일정 구성','플래너 LLM',224,184],clarify:['답변 받기','사용자',336,24],dispatch:['Dispatcher','분기',0,98],check:['데이터 확인','코드',0,98],api:['무료 API 조회','코드',112,98],research:['웹 조사','LLM, 영역별',224,98],verify:['출처 검증','코드',336,98],domain:['영역별 추천','LLM, 병렬 4',0,184],join:['후보 병합','코드',112,184],optimize:['동선·시간표','코드',224,184],validate:['제약 검사','코드',336,184],write:['일정 작성','LLM',448,184],infeasible:['실패 안내','코드',448,250],edit:['수정 요청 읽기','LLM',0,320],revise:['시간표 고치기','코드',112,320],propose:['수정안 설명','LLM',224,320],confirm:['승인 받기','사용자',336,320],apply:['반영·되돌리기','코드',448,320],suggest:['추천 답하기','LLM',448,24]};
-const AI=['suggest','constraints','ask','research','domain','plan','write','edit','propose'],W=84,H=42;
+const NODE={constraints:['조건 추출','LLM + 코드',0,24],ask:['대화로 묻기','LLM',224,24],summarize:['조건 확인','코드',112,24],plan:['일정 구성','플래너 LLM',224,184],clarify:['답변 받기','사용자',336,24],dispatch:['Dispatcher','분기',0,98],check:['데이터 확인','코드',0,98],api:['무료 API 조회','코드',112,98],research:['웹 조사','LLM, 영역별',224,98],verify:['출처 검증','코드',336,98],domain:['영역별 추천','LLM, 병렬 4',0,184],join:['후보 병합','코드',112,184],optimize:['동선·시간표','코드',224,184],validate:['제약 검사','코드',336,184],write:['일정 작성','LLM',448,184],infeasible:['실패 안내','코드',448,250],edit:['수정 요청 읽기','LLM',0,320],revise:['시간표 고치기','코드',112,320],propose:['수정안 설명','LLM',224,320],confirm:['승인 받기','사용자',336,320],apply:['반영·되돌리기','코드',448,320],suggest:['추천 답하기','LLM',448,24],transit:['교통편 비교','LLM + 코드',224,250]};
+const AI=['transit','suggest','constraints','ask','research','domain','plan','write','edit','propose'],W=84,H=42;
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 let uid=0;
 function draw(v,plain){const has=v.nodes.split(' '),add=plain?[]:v.add.split(' '),chg=plain?[]:(v.chg||'').split(' '),k='m'+uid++,o=[],on=n=>has.includes(n);
@@ -374,6 +416,7 @@ function draw(v,plain){const has=v.nodes.split(' '),add=plain?[]:v.add.split(' '
  arrow('M84 205H110');arrow('M196 205H222');arrow('M308 205H334');arrow('M420 205H446');
  if(on('plan')){arrow('M460 226V238H378V248');arrow('M478 226V244H266V228',1);arrow('M505 226V248',1);arrow('M0 45H-9V297H490V294',1);}
  else{arrow('M366 226V240H266V228',1);arrow('M390 226V271H446',1);arrow('M0 45H-9V282H446',1);}
+ if(on('transit'))arrow(Number(v.id)>=17?'M352 226V236H290V248':'M334 271H310',1);
  const dy=on('edit')?74:0;
  if(dy){[84,196,308,420].forEach(x=>arrow('M'+x+' 341H'+(x+26)));arrow('M42 320V294H98V130H110',1);arrow('M404 140V172H434V302H154V318',1);o.push('<text x="532" y="312" font-size="9" text-anchor="end" fill="#46566a">일정이 완성된 뒤</text>');}
  const chips=[];let x=8,y=322+dy;v.mem.forEach(m=>{const fresh=m[0]==='+',t=fresh?m.slice(1):m,w=[...t].reduce((s,c)=>s+(c.charCodeAt(0)>255?9.4:5.3),0)+12;if(x+w>532){x=8;y+=21;}chips.push([x,y,w,t,fresh&&!plain]);x+=w+5;});
@@ -402,7 +445,9 @@ pages.push('<h1>워크플로 변화 기록</h1><p class="lead">AI Travel Compani
  ['12','웹 검색 없이 공공데이터로','웹 검색이 느리고 돈이 듦','새 도시 다섯 곳을 검색 0회, 42~58초에 완성'],
  ['13','대화에서 바로 추천받기','추천을 물어도 답이 없음','API로 찾은 곳을 카드로 답하고, 고르면 일정에 넣음'],
  ['14','하루 일정과 지도를 나란히','같은 일정이 세 번 나오고, 지도가 한 색','시간표 옆에 지도, 이동 구간마다 다른 색'],
- ['15','노선도와 출발지·도착지 먼저','흐름이 길어 한눈에 안 보임','노선도 한 장, 출발지와 도착지부터 적고 시작']])
+ ['15','노선도와 출발지·도착지 먼저','흐름이 길어 한눈에 안 보임','노선도 한 장, 출발지와 도착지부터 적고 시작'],
+ ['16','구간마다 무엇을 탈지','버스, 지하철, 택시를 구분하지 않음','구간마다 셋을 견주고 나은 것을 추천'],
+ ['17','스스로 고치고, 막히면 길을 알려 주기','아쉬운 일정이 통과하고, 실패하면 이유만 알림','코드가 고쳐 보고, 되는 방법을 계산해 알림']])
  +'<div style="margin-top:4mm"><h3>설계안과 가장 크게 달라진 점</h3><ol style="margin:0;padding-left:5mm"><li><b>모르는 도시도 계획한다.</b> 저장된 데이터, 공공 API와 파일, 공식 홈페이지 순서로 찾고, 근거가 확인된 장소만 쓴다.</li><li><b>모자라면 스스로 다시 한다.</b> 조건이 비면 묻고, 장소가 부족하면 다시 조사하고, 검사에 걸리면 다시 짠다. 모두 한도가 있다.</li><li><b>취향이 끝까지 이어진다.</b> 목적, 식사, 숙소까지 묻고, 찾고, 플래너가 하루에 엮고, 못 넣으면 알린다.</li><li><b>완성된 뒤에도 고친다.</b> 말한 것만 바꾼 안을 견주어 보여 주고, 승인해야 반영한다.</li></ol></div>');
 pages.push('<h2>설계안과 지금의 워크플로</h2><p class="lead">같은 자리에 같은 역할을 두었다. 오른쪽에서 초록색이 설계안에 없던 단계다.</p>'+KEY.replace('이 버전에서 새로 생김','설계안에 없던 것').replace(/<span><i style="background:#fef4df.*?<\/span>/,'')
  +'<div class="two" style="margin-top:6mm"><div><h3>PDF 재설계안 (버전 0)</h3>'+draw(V('0'),true)+'</div><div><h3>지금 (버전 12)</h3>'+draw({...V('12'),chg:'',add:'ask summarize plan check api research verify edit revise propose confirm apply',mem:V('12').mem.map((m,i)=>i<4||m[0]==='+'?m:'+'+m)})+'</div></div>'
@@ -436,10 +481,12 @@ pages.push(ver(V('9')));
 pages.push(ver(V('10')).replace('class="ver"','class="ver" style="height:105mm"'));
 pages.push(ver(V('11')).replace('class="ver"','class="ver" style="height:110mm"'));
 pages.push(ver(V('12')).replace('class="ver"','class="ver" style="height:110mm"'));
-pages.push(ver(V('13')).replace('class="ver"','class="ver" style="height:112mm"'));
-pages.push(ver(V('14')).replace('class="ver"','class="ver" style="height:112mm"'));
-pages.push(ver(V('15')).replace('class="ver"','class="ver" style="height:112mm"'));
-pages.push('<h2>단계마다 정보를 가져오는 곳 (버전 15)</h2><p class="lead">웹 검색은 어느 단계에서도 하지 않는다. <span class="dim" style="font-size:8.8pt">장소 CSV는 places.csv와 hotels.csv, researched는 data/researched/*.json(앞서 찾은 결과, 30일), open은 data/open/*.csv(착한가격업소, 호텔 등급)다.</span></p>'+rows(['단계','웹 검색','API 호출','파일'],[['조건 추출','안 함','OpenAI, 길찾기(OSRM)','장소 CSV, user_preferences.json, researched'],['대화로 묻기','안 함','OpenAI','장소 CSV, researched'],['추천 답하기','안 함','관광공사, 행정안전부, OpenAI','장소 CSV, hours.json, researched, open'],['조건 확인, 답변 받기','안 함','-','-'],['데이터 확인','안 함','-','장소 CSV, hours.json, researched'],['무료 API 조회','안 함','관광공사, 행정안전부','장소 CSV, hours.json, researched(쓰기도), open'],['홈페이지 확인','안 함','OpenAI. 공식 홈페이지도 직접 엶','-'],['출처 검증','안 함','행정안전부','장소 CSV, hours.json, researched(쓰기도), open'],['영역별 추천','안 함','OpenAI','장소 CSV, researched'],['후보 병합','안 함','길찾기(OSRM)','-'],['일정 구성','안 함','OpenAI','hours.json, researched'],['동선·시간표, 제약 검사','안 함','-','hours.json, researched'],['일정 작성','안 함','OpenAI','-'],['실패 안내','안 함','-','장소 CSV, hours.json, researched'],['수정 요청 읽기','안 함','OpenAI','장소 CSV, hours.json, researched'],['시간표 고치기','안 함','길찾기(OSRM)','장소 CSV, hours.json, researched'],['수정안 설명','안 함','OpenAI','-'],['승인 받기, 반영·되돌리기','안 함','-','-'],['결과 화면','안 함','길찾기(OSRM), 관광공사(장소 정보, 사진), OpenFreeMap(지도). 없는 곳만 OpenAI','researched/places(쓰기도)']]));
+pages.push(ver(V('13')).replace('class="ver"','class="ver" style="height:115mm"'));
+pages.push(ver(V('14')).replace('class="ver"','class="ver" style="height:115mm"'));
+pages.push(ver(V('15')).replace('class="ver"','class="ver" style="height:115mm"'));
+pages.push(ver(V('16')).replace('class="ver"','class="ver" style="height:115mm"'));
+pages.push(ver(V('17')).replace('class="ver"','class="ver" style="height:115mm"'));
+pages.push('<h2>단계마다 정보를 가져오는 곳 (버전 17)</h2><p class="lead">웹 검색은 어느 단계에서도 하지 않는다. <span class="dim" style="font-size:8.8pt">장소 CSV는 places.csv와 hotels.csv, researched는 data/researched/*.json(앞서 찾은 결과, 30일), open은 data/open/*.csv(착한가격업소, 호텔 등급)다.</span></p>'+rows(['단계','웹 검색','API 호출','파일'],[['조건 추출','안 함','OpenAI, 길찾기(OSRM)','장소 CSV, user_preferences.json, researched'],['대화로 묻기','안 함','OpenAI','장소 CSV, researched'],['추천 답하기','안 함','관광공사, 행정안전부, OpenAI','장소 CSV, hours.json, researched, open'],['조건 확인, 답변 받기','안 함','-','-'],['데이터 확인','안 함','-','장소 CSV, hours.json, researched'],['무료 API 조회','안 함','관광공사, 행정안전부','장소 CSV, hours.json, researched(쓰기도), open'],['홈페이지 확인','안 함','OpenAI. 공식 홈페이지도 직접 엶','-'],['출처 검증','안 함','행정안전부','장소 CSV, hours.json, researched(쓰기도), open'],['영역별 추천','안 함','OpenAI','장소 CSV, researched'],['후보 병합','안 함','길찾기(OSRM)','-'],['일정 구성','안 함','OpenAI','hours.json, researched'],['동선·시간표, 제약 검사','안 함','-','hours.json, researched'],['일정 작성','안 함','OpenAI','-'],['교통편 비교 (대중교통)','안 함','국토교통부, OpenAI','open (지하철역, 지역 요금)'],['실패 안내','안 함','-','장소 CSV, hours.json, researched'],['수정 요청 읽기','안 함','OpenAI','장소 CSV, hours.json, researched'],['시간표 고치기','안 함','길찾기(OSRM)','장소 CSV, hours.json, researched'],['수정안 설명','안 함','OpenAI','-'],['승인 받기, 반영·되돌리기','안 함','-','-'],['결과 화면','안 함','길찾기(OSRM), 관광공사(장소 정보, 사진), OpenFreeMap(지도). 없는 곳만 OpenAI','researched/places(쓰기도)']]));
 pages.push('<h2>벤치마크: 플래너가 정말 나은가</h2><p class="lead">정해 둔 사용자 여섯 명이 실제 gpt-6-luna와 대화해 일정을 만들게 했다. 같은 조건과 같은 후보로 코드만 짠 일정을 함께 만들어 견줬다.</p><div class="two"><div><h3>마지막 결과 (시나리오 6개 평균)</h3>'+rows(['','플래너','코드만'],[["평균 점수", "89.3", "80.2"], ["제약을 모두 지킨 일정", "6/6", "6/6"], ["바란 것이 들어간 비율", "91.3%", "85.5%"], ["원한 속도에 맞은 날", "91.7%", "38.8%"], ["하루 이동 시간", "68.5분", "85.8분"]])+'<p class="dim" style="margin-top:2mm;font-size:8.8pt">점수 100점: 제약을 모두 지킴 40, 바란 것이 들어간 비율 35, 원한 속도 10, 하루 이동 시간 15. 채점은 그래프의 검사와 따로 짠 코드가 한다.</p><h3 style="margin-top:4mm">시나리오별 점수</h3>'+rows(['시나리오','플래너','코드만','플래너가 못 지킨 바람'],[["강릉 바다와 카페", "97", "85", "없음"], ["강릉 해산물 못 먹음", "95", "81", "없음"], ["부산 맛집 맡김", "68", "68", "야경, 제때 하는 식사"], ["이천 온천과 좋은 호텔", "92", "73", "긴 빈 시간 없음"], ["이천 아이와 당일", "96", "95", "없음"], ["이천 빠듯한 예산", "88", "79", "없음"]])+'</div><div><h3>돌릴 때마다 고친 것</h3>'+rows(['차례','플래너 점수','바란 것','그 결과를 보고 고친 것'],[["1", "72.3 (코드만 65)", "50%", "한글 주소를 %로 바꿔 적으면 다른 페이지로 보고 확인된 곳까지 버리던 것. “유명 관광지”처럼 찾을 수 없는 바람. 긴 빈 시간과 늦은 점심을 플래너에게 알리지 않던 것"], ["2", "87.3 (코드만 82)", "91.8%", "주말 숙박비와 교통비를 뺀 예산을 플래너에게 주지 않던 것. 다시 짜는 한도를 2회에서 3회로"], ["3", "87 (코드만 81.5)", "94.7%", "더 고치지 않음. 부산은 세 번째 안도 예산을 넘어(두 번은 1만 5천원 안쪽) 코드의 안을 썼다"], ["4 (버전 11)", "89.3 (코드만 80.2)", "91.3%", "도로 거리로 계산하고 첫날의 겹친 이동을 뺀 뒤에 잰 값. 부산도 플래너의 안이 쓰였지만 야경은 넣지 못했다"]])+'<h3 style="margin-top:5mm">숫자를 읽을 때</h3><ul class="list" style="margin:0;padding-left:4mm;font-size:9.3pt"><li>시나리오마다 한 번씩만 돌렸다. 모델의 답이 매번 달라 몇 점 차이는 우연일 수 있다.</li><li>고칠 때 본 시나리오로 다시 쟀다. 처음 보는 여행에서도 같은 점수가 나온다는 뜻은 아니다.</li><li>차례 사이에 채점 항목, 이동 시간 계산, 저장된 장소가 달라졌다. 차례끼리의 점수 차이가 모두 플래너 덕은 아니다. 플래너와 코드만의 비교는 같은 차례 안에서 본다.</li><li>못 먹는 음식은 식당 이름과 분류로만 확인한다. 알레르기가 있으면 식당에 직접 물어야 한다.</li></ul></div></div>');
 
 // 동선 고치기 전후 평균 이동 시간
@@ -452,7 +499,7 @@ pages.push('<h2>실제로 재어 본 것</h2><p class="lead">실제 모델 실�
  ['4','이천 1박 2일, 2명 (대화로 조건 채움)','275,000원','-','-'],['5','부산 2박 3일, 2명 (식당만 재조사)','1,641,300원','44.5초','60,877'],
  ['7','부산 + 원하는 것 넷 (웹 조사 포함)','1,770,300원','49.8초','90,986'],['7','부산 + 원하는 것 넷 (저장된 데이터)','1,694,300원','19.5초','16,136'],['8','이천 수정: 더 저렴한 숙소','616,000 → 413,000원','약 3.5초','4,784'],['8','부산 수정: 더 저렴한 숙소 (숙소 조사 포함)','1,667,300 → 688,000원','35.9초','-']])
  +'<p class="dim" style="margin-top:2mm;font-size:8.8pt">“-”는 재지 않았거나 기록하지 않은 값이다. 버전 7의 시간과 토큰에는 두 번 묻는 대화가 들어 있다. 버전 7의 첫 줄은 같은 곳이 두 번 들어간 문제를 고치기 전의 결과다.</p>'
- +'<h3 style="margin-top:5mm">자동 테스트 수</h3><p style="font-size:9.5pt">버전 1 <b>22</b> → 2 <b>86</b> → 3 <b>97</b> → 4 <b>106</b> → 5 <b>114</b> → 6 <b>130</b> → 7 <b>143</b> → 8 <b>201</b> → 9 <b>246</b> → 10 <b>277</b> → 11 <b>296</b> → 12 <b>323</b> → 13 <b>332</b> → 14 <b>334</b> → 15 <b>336</b>. OpenAI와 무료 API 호출만 가짜로 바꾸고 나머지는 실제 코드로 돈다.</p></div>'
+ +'<h3 style="margin-top:5mm">자동 테스트 수</h3><p style="font-size:9.5pt">버전 1 <b>22</b> → 2 <b>86</b> → 3 <b>97</b> → 4 <b>106</b> → 5 <b>114</b> → 6 <b>130</b> → 7 <b>143</b> → 8 <b>201</b> → 9 <b>246</b> → 10 <b>277</b> → 11 <b>296</b> → 12 <b>323</b> → 13 <b>332</b> → 14 <b>334</b> → 15 <b>337</b> → 16 <b>368</b> → 17 <b>380</b>. OpenAI와 무료 API 호출만 가짜로 바꾸고 나머지는 실제 코드로 돈다.</p></div>'
  +'<div><h3>버전 3의 평균 이동 시간</h3><svg viewBox="0 0 520 146">'+c+'</svg><div class="key" style="margin-top:2mm"><span>○ 고치기 전</span><span><b style="color:#1f9d76">●</b> 고친 뒤</span></div><p style="font-size:9.3pt">도시마다 무작위 일정 200개의 평균이다. 조건을 어긴 일정은 이천이 15개에서 9개로 줄었고, 나머지 두 곳은 전후 모두 0개다.</p><h3 style="margin-top:5mm">숫자를 읽을 때</h3><ul class="list" style="margin:0;padding-left:4mm;font-size:9.3pt"><li>이동 시간은 직선거리로 추정한 값이다. 실제 도로와 배차는 반영하지 않는다.</li><li>비용은 조사한 시점의 요금이고, 일부는 추정이다.</li></ul></div></div>');
 pages.push('<h2>바꾸거나 그만둔 것과 남은 일</h2><div class="two" style="margin-top:4mm"><div><h3>나빴거나 바꾼 결정</h3><ul class="list" style="padding-left:4mm;margin:0"><li><b>LLM 단독 버전.</b> 설계안의 V1은 만들지 않기로 했다.</li><li><b>되묻기 3회 제한.</b> 대화가 끊겨 20회 안전 한도로 바꿨다.</li><li><b>한꺼번에 묻기.</b> 시작일, 일수, 예산을 한 문장으로 물었다가 하나씩 묻게 고쳤다. 예산을 1인 기준으로 물은 것도 잘못이었다.</li><li><b>요금 없는 식당 버리기.</b> 너무 엄격해서 부산이 늘 실패했다. 추정 가격으로 쓰고 표시한다.</li><li><b>한 번 조사하면 끝.</b> 조사한 횟수가 아니라 남은 장소 수를 보게 바꿨다.</li><li><b>강릉 동선.</b> 식당 선택을 처음 고쳤을 때 끼니가 빠지는 일정이 생겼다. 두 방식으로 짜 보고 나은 쪽을 고르게 했다.</li></ul></div><div><h3>아직 확인하지 못한 것</h3><ul class="list" style="padding-left:4mm;margin:0"><li>버전 12의 벤치마크. 아래 점수는 버전 11에서 잰 값이다.</li><li>가격 추정과 두 번째 재조사. 테스트로만 확인했다.</li><li>출처 페이지의 요금과 시간이 저장한 값과 같은지.</li></ul><h3 style="margin-top:6mm">다음에 바꿀 것</h3><ul class="list" style="padding-left:4mm;margin:0"><li>고친 일정 보관. 지금은 서버를 다시 시작하면 사라진다.</li><li>긴 빈 시간을 처음부터 줄이기. 지금은 “빈 시간 채워줘”라고 말하면 채운다.</li><li>대중교통 노선과 배차. 지금은 도로 거리로 어림한다.</li><li>벤치마크를 여러 번 돌려 흔들림 재기. 지금은 한 번씩이다.</li></ul></div></div><div style="position:absolute;left:15mm;right:15mm;bottom:15mm;font-size:8.8pt;color:#46566a;border-top:1px solid #dfe5ec;padding-top:3mm"><b>출처</b> 버전 0: Enterprise_Multi_Agent_Architecture_10_Cases.pdf 9~11쪽. PDF 작성자의 학습용 재설계안이며 DocentPro의 실제 내부 구조가 아니다. 바탕이 된 글은 LangChain 고객 사례(2025-04-29, langchain.com/blog/customers-docentpro).<br>버전 1~12: 이 프로젝트의 작업 기록, original.md(버전 2), PRD.md, HARNESS_ARCHITECTURE.md, docs/benchmark.md, 코드. 버전 번호는 이 문서에서 붙인 것이다.</div>');
 document.body.innerHTML=pages.map((p,i)=>'<section class="page">'+p+'<div class="foot"><span>워크플로 변화 기록 · AI Travel Companion · 2026-12-30</span><span>'+(i+1)+' / '+pages.length+'</span></div></section>').join('');

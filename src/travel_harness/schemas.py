@@ -22,8 +22,14 @@ class Suggestions(BaseModel):
     question: str = Field(description="목록 뒤에 놓을 말. ask에 적힌 것 하나만 묻는 존댓말 한 문장. ask가 비어 있으면 빈 문자열")
 
 
+class Area(BaseModel):
+    name: str = Field(description="동네나 지역 이름만 짧게(예: 해운대, 강남, 성산). '쪽', '근처'는 뺀다")
+    lat: float | None = Field(description="그 동네 중심의 대략적인 위도. 모르면 null")
+    lon: float | None = Field(description="그 동네 중심의 대략적인 경도. 모르면 null")
+
+
 class ExtractedConstraints(BaseModel):
-    destination: str | None = Field(description="시·군 이름만 짧게(예: 이천, 강릉). 말하지 않았으면 null")
+    destination: str | None = Field(description="시·군 이름만 짧게(예: 이천, 강릉). 해운대처럼 시·군 안의 동네를 말했으면 그곳이 있는 시·군(부산)을 적고 동네는 areas에 적는다. 말하지 않았으면 null")
     destination_lat: float | None = Field(description="destination 중심의 대략적인 위도. 지도 표시용. 모르면 null")
     destination_lon: float | None = Field(description="destination 중심의 대략적인 경도. 모르면 null")
     origin: str | None = Field(description="여행을 떠나는 곳(예: 서울역, 부산). '부산에서 강릉 여행'이면 부산. 말하지 않았으면 null")
@@ -59,7 +65,8 @@ class ExtractedConstraints(BaseModel):
     stay_area: str | None = Field(description="숙소가 있었으면 하는 동네나 장소. 말하지 않았으면 null")
     stay_area_lat: float | None = Field(description="stay_area의 대략적인 위도. 모르면 null")
     stay_area_lon: float | None = Field(description="stay_area의 대략적인 경도. 모르면 null")
-    must_visit: list[str] = Field(description="사용자가 꼭 가겠다고 이름을 말한 장소. 해운대, 강남처럼 동네나 지역 이름만 말한 것은 넣지 않는다. 없으면 빈 목록")
+    must_visit: list[str] = Field(description="사용자가 꼭 가겠다고 이름을 말한 장소. 해운대, 강남처럼 동네나 지역 이름만 말한 것은 여기가 아니라 areas에 넣는다. 없으면 빈 목록")
+    areas: list[Area] = Field(description="사용자가 가고 싶다고 한, destination 안의 동네나 지역(예: '해운대 구경', '강남 쪽으로', 도착지가 해운대). 시·군 이름 자체, 가게나 시설 이름, 숙소 위치로만 말한 동네, 가기 싫다고 한 곳은 넣지 않는다. 없으면 빈 목록")
     confirmed: bool = Field(description="안내원이 조건을 정리해 보여 준 뒤 사용자가 이대로 짜 달라고 동의했거나, 처음부터 묻지 말고 바로 짜 달라고 했으면 true. "
                                         "조건을 바꾸거나 더하는 말을 했으면 false")
     suggest: SuggestAsk | None = Field(description="사용자가 액티비티, 관광지, 식당, 숙소를 추천하거나 알려 달라고 했고(예: 액티비티 추천해 줘, 할 만한 거 뭐 있어?, 다른 것도 보여 줘) "
@@ -113,10 +120,15 @@ class Research(BaseModel):
     places: list[ResearchedPlace]
 
 
+class Match(BaseModel):
+    wish: str = Field(description="wishes에 있는 말 그대로")
+    evidence: str = Field(description="그렇게 판단한 근거. 그 장소의 name, menu, summary, tags, matches에 적힌 말을 글자 그대로 짧게 옮긴다")
+
+
 class Pick(BaseModel):
     id: str
     reason: str
-    matches: list[str] = Field(description="wishes 중 이곳에서 분명히 되는 것. 이름, tags, 이미 적힌 matches로 알 수 있을 때만 글자 그대로 옮긴다. 짐작이면 적지 않는다")
+    matches: list[Match] = Field(description="wishes 중 이곳에서 분명히 되는 것. 이름, 메뉴, 소개, 태그로 판단한다. 같은 말이 없어도 뜻이 맞으면 된다(해산물을 원하고 메뉴에 모둠회가 있으면 맞다). 근거가 없으면 적지 않는다")
 
 
 class Picks(BaseModel):
@@ -207,3 +219,14 @@ class PlaceDetail(BaseModel):
     price_note: str | None = Field(description="요금 안내를 60자 안의 한 문장으로(예: 어른 1만원, 어린이 7천원, 주차 무료). 모르면 null")
     review_summary: str | None = Field(description="이용자 후기 요약 2~3문장. 후기를 찾지 못했으면 null")
     pages: list[DetailPage]
+
+
+class LegChoice(BaseModel):
+    leg: str = Field(description="legs의 leg 그대로")
+    way: Literal["subway", "bus", "taxi", "rail"] = Field(description="그 구간의 options에 있는 way 하나")
+    reason: str = Field(description="다른 방법보다 나은 까닭. 한국어 존댓말 한 문장. 숫자는 쓰지 않는다")
+
+
+class TransitAdvice(BaseModel):
+    legs: list[LegChoice]
+    summary: str = Field(description="이번 여행의 이동을 어떻게 하면 좋은지. 한국어 존댓말 1~2문장. 숫자는 쓰지 않는다")

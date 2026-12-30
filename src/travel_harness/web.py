@@ -18,13 +18,14 @@ from .config import load_env
 from .demo import DemoLLM
 from .graph import build_graph, run_config
 from . import place_info, roads, tools
-from .nodes import OPENING, TRIP_FIELDS, facts, summarize
+from .nodes import GO, OPENING, TRIP_FIELDS, facts, summarize
 from .spec import WORKFLOW
 
 TITLE = (Path(__file__).parent / "title.js").read_text(encoding="utf-8")  # 타이틀 화면의 지도와 미리 받아 둔 길
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8").replace("__TITLE__", TITLE)
 WORKFLOW_PAGE = (Path(__file__).parent / "workflow.html").read_text(encoding="utf-8")
 MAX_RUNS = 20
+MAX_CHATS = 50
 # 마지막 이벤트가 실행 상태를 정한다. 나머지는 실행 중이다
 STATES = {"response": "done", "plan": "done", "reply": "done", "new_trip": "done",
           "question": "waiting", "proposal": "waiting", "error": "error"}
@@ -62,6 +63,29 @@ class Runs:
             return run and {**run, "events": run["events"][after:]}
 
 
+class Chats:
+    """앱에 보낸 것을 대화별로 메모리에 둔다. 새로고침한 앱이 이것을 차례로 다시 그린다. 서버를 끄면 사라진다."""
+
+    def __init__(self):
+        self.lock, self.chats = threading.Lock(), OrderedDict()
+
+    def add(self, thread_id, event, busy=None):
+        with self.lock:
+            chat = self.chats.setdefault(thread_id, {"busy": False, "events": []})
+            self.chats.move_to_end(thread_id)
+            if event:
+                chat["events"].append({**event, "at": time.time()})
+            if busy is not None:
+                chat["busy"] = busy
+            while len(self.chats) > MAX_CHATS:
+                self.chats.popitem(last=False)
+
+    def read(self, thread_id, after):
+        with self.lock:
+            chat = self.chats.get(thread_id)
+            return chat and {"busy": chat["busy"], "events": chat["events"][after:]}
+
+
 def _fields(node, kind, values):
     """그 노드가 실제로 읽거나 쓰는 State 필드만 남긴다."""
     if not isinstance(values, dict):
@@ -90,10 +114,11 @@ class Server(ThreadingHTTPServer):
 def make_server(llm, port=8000, note=""):
     graph = build_graph(llm)
     details = place_info.build(llm)
-    runs = Runs()
+    runs, chats = Runs(), Chats()
     pending = set()  # 질문에 대한 답을 기다리는 thread_id
     # 일정이 완성된 여행 {thread_id: 지금 실행 번호}. 실행 중에는 빼 두어 같은 여행을 동시에 고치지 못하게 한다
     planned = {}
+    failed = set()  # 일정을 만들지 못한 thread_id. 앞의 대화를 이어 다시 짤 수 있다
 
     def next_step(path, body, text):
         """요청을 (thread_id, 실행 번호, 그래프 입력)으로 바꾼다. 지금 할 수 없는 요청이면 None."""
@@ -105,6 +130,15 @@ def make_server(llm, port=8000, note=""):
             here = _origin(body)  # 출발지를 물었을 때 내 위치 버튼으로 답할 수 있다
             pending.discard(thread_id)
             return thread_id, thread_id, Command(resume=text, update={"origin": here} if here else None)
+        if path == "/api/retry" and text and thread_id in failed:
+            failed.discard(thread_id)
+            values = graph.get_state(run_config(thread_id)).values
+            told = f'{values["request"]}\n안내원: {values["response"]}\n사용자: {text}'
+            if text in [w["say"] for w in values.get("alternatives") or []]:  # 확인해 둔 안을 골랐으니 다시 묻지 않고 짠다
+                told += f"\n안내원: 그렇게 바꾸었습니다. 이대로 짤까요?\n사용자: {GO}"
+            here = values.get("origin") or {}
+            thread_id = uuid.uuid4().hex
+            return thread_id, thread_id, {"request": told, "origin": None if "name" in here else here or None}
         if path not in ("/api/edit", "/api/decide") or not text or thread_id not in planned:
             return None
         values = graph.get_state(run_config(thread_id)).values
@@ -194,11 +228,12 @@ def make_server(llm, port=8000, note=""):
                 return self.send(200, WORKFLOW)
             if url.path == "/api/runs":
                 return self.send(200, runs.list())
-            if url.path.startswith("/api/runs/"):
-                after = parse_qs(url.query).get("after", ["0"])[0]
-                run = runs.read(url.path.rsplit("/", 1)[1], int(after) if after.isdecimal() else 0)
-                if run:
-                    return self.send(200, run)
+            for path, kept in (("/api/runs/", runs), ("/api/chat/", chats)):
+                if url.path.startswith(path):
+                    after = parse_qs(url.query).get("after", ["0"])[0]
+                    found = kept.read(url.path.removeprefix(path), int(after) if after.isdecimal() else 0)
+                    if found:
+                        return self.send(200, found)
             self.send(404, {"error": "not found"})
 
         def do_POST(self):
@@ -222,6 +257,7 @@ def make_server(llm, port=8000, note=""):
         def emit(self, detail=None, **event):
             """앱에는 event만, 실행 기록에는 노드가 주고받은 값(detail)까지 남긴다."""
             runs.add(self.run_id, self.run_text, {**event, **(detail or {})})
+            chats.add(self.thread_id, event)
             try:
                 self.wfile.write((json.dumps(event, ensure_ascii=False) + "\n").encode())
                 self.wfile.flush()
@@ -234,8 +270,9 @@ def make_server(llm, port=8000, note=""):
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.run_id, self.run_text = run_id, text
-            self.emit(type="run", run_id=run_id, text=text)
+            self.run_id, self.run_text, self.thread_id = run_id, text, thread_id
+            chats.add(thread_id, {"type": "me", "text": text, "path": self.path}, busy=True)
+            self.emit(type="run", run_id=run_id, thread_id=thread_id, text=text)
             config, running, asked, last = run_config(thread_id), {}, None, None
             editing = isinstance(payload, dict) and "decision" in payload or run_id != thread_id
             try:
@@ -273,18 +310,22 @@ def make_server(llm, port=8000, note=""):
                     offer = asked["proposal"]
                     self.emit(type="proposal", thread_id=thread_id, **{k: offer[k] for k in (
                         "title", "message", "itinerary", "cost_sum", "unmet_wishes", "trip")})
-                elif editing and last != "apply_edit":
+                elif editing and last not in ("apply_edit", "transit_agent"):
                     edit = values["edit"]
                     self.emit(type="new_trip" if edit["action"] == "new_trip" else "reply", thread_id=thread_id,
                               response=values["response"], request=edit.get("new_request"), suggestions=values.get("suggestions", []))
                 elif editing:
                     self.emit(type="plan", thread_id=thread_id, response=values["response"], can_undo=bool(values.get("history")),
-                              itinerary=values["itinerary"], unmet_wishes=values["unmet_wishes"], cost_sum=values["cost_sum"], facts=facts(values["constraints"]),
+                              itinerary=values["itinerary"], unmet_wishes=values["unmet_wishes"], cost_sum=values["cost_sum"], transit=values.get("transit"), facts=facts(values["constraints"]),
                               trip={k: values["constraints"][k] for k in TRIP_FIELDS})
                 else:
                     rows = {} if values.get("violations") or values.get("missing") else {
-                        "itinerary": values["itinerary"], "unmet_wishes": values["unmet_wishes"], "cost_sum": values["cost_sum"],
+                        "itinerary": values["itinerary"], "unmet_wishes": values["unmet_wishes"], "cost_sum": values["cost_sum"], "transit": values.get("transit"),
+                        "not_found": values["constraints"].get("not_found", []), "cautions": values.get("cautions", []),
                         "trip": {k: values["constraints"][k] for k in TRIP_FIELDS}}
+                    if not rows:
+                        failed.add(thread_id)
+                        rows = {"failed": True, "alternatives": values.get("alternatives", [])}
                     self.emit(type="response", thread_id=thread_id,
                               response=values["response"], note=(values.get("route") or {}).get("note"), **rows)
             except Exception as exc:  # 모델 호출 실패 등을 화면에 보여 준다
@@ -296,6 +337,7 @@ def make_server(llm, port=8000, note=""):
                 values = graph.get_state(config).values
                 if values.get("itinerary") and not values.get("violations") and not values.get("missing"):
                     planned[thread_id] = run_id
+                chats.add(thread_id, None, busy=False)  # 이제 다음 말을 받을 수 있다
 
     return Server(("127.0.0.1", port), Handler)
 

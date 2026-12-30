@@ -4,11 +4,12 @@ from itertools import zip_longest
 
 from langchain_core.messages import AIMessage
 
-from travel_harness.schemas import (Change, DayRoute, EditNote, ExtractedConstraints, FollowUp, NewConditions, Note, Pick, Picks,
-                                    PageFacts, PlaceDetail, PlanEdit, Research, ResearchedPlace, Route, Suggestion, Suggestions, Writeup)
+from travel_harness.schemas import (Change, DayRoute, EditNote, ExtractedConstraints, FollowUp, NewConditions, Note, Match, Pick, Picks,
+                                    LegChoice, PageFacts, PlaceDetail, PlanEdit, Research, ResearchedPlace, Route, Suggestion, Suggestions,
+                                    TransitAdvice, Writeup)
 
 FULL = dict(destination="가온시", start_date="2027-01-09", days=2, budget_krw=200000,
-            party_size=1, start_time=None, end_time=None, preferences=[], must_visit=[], want_to_do=[], want_to_eat=[],
+            party_size=1, start_time=None, end_time=None, preferences=[], must_visit=[], areas=[], want_to_do=[], want_to_eat=[],
             destination_lat=None, destination_lon=None, origin="어딘가", origin_lat=None, origin_lon=None,
             companions=[], transport="transit", purpose=None, pace="normal", avoid=[], meal_requests=[], want_to_stay=[], stay_kind=None,
             stay_min_stars=None, stay_area=None, stay_area_lat=None, stay_area_lon=None, confirmed=True, suggest=None)
@@ -63,6 +64,9 @@ class _Structured:
         if self.schema is PlanEdit:
             self.llm.edit_inputs.append(data)
             return self.llm.edits.pop(0)
+        if self.schema is TransitAdvice:
+            self.llm.rides.append(data)
+            return self.llm.ride(data)
         if self.schema is EditNote:
             self.llm.notes_for.append(data)
             return EditNote(message="이렇게 바꿔 봤어요", notes=[
@@ -89,9 +93,15 @@ class _Structured:
             return PlaceDetail(**self.llm.detail)
         if self.schema is Picks:
             ids = [c["id"] for c in data["candidates"]]
-            return Picks(picks=[Pick(id=i, reason=f"추천-{i}", matches=self.llm.judged.get(i, [])) for i in ["zz99", *ids[:2]]], rejected=self.llm.rejected)
+            return Picks(picks=[Pick(id=i, reason=f"추천-{i}", matches=[Match(wish=w, evidence=e) for w, e in self.llm.judged.get(i, [])]) for i in ["zz99", *ids[:2]]], rejected=self.llm.rejected)
         notes = [Note(place_id=i["place_id"], reason=f'설명-{i["place_id"]}') for i in data["itinerary"]]
         return Writeup(notes=[*notes, Note(place_id="zz99", reason="지어낸 장소")])
+
+
+def fastest(data):
+    """구간마다 가장 빠른 것을 고르는 교통 에이전트."""
+    return TransitAdvice(summary="빠른 쪽을 골랐어요", legs=[
+        LegChoice(leg=leg["leg"], way=min(leg["options"], key=lambda o: o["minutes"])["way"], reason="가장 빨라요") for leg in data["legs"]])
 
 
 def simple_route(data, **changes):
@@ -107,6 +117,7 @@ class FakeLLM:
     def __init__(self, *extractions, research=lambda job: [], edits=(), route=simple_route):
         self.route, self.briefs, self.jobs, self.rejected = route, [], [], []
         self.judged = {}
+        self.rides, self.ride = [], fastest
         self.looked, self.detail, self.suggest_inputs = [], None, []
         self.pages, self.facts = [], lambda data: []
         self.extractions = list(extractions) or [FULL]

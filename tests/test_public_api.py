@@ -89,7 +89,7 @@ def test_second_round_goes_straight_to_web_search(portal):
     log = []
     run(FakeLLM(TRIP, research=lambda job: good_research({**job, "count": 1})), log=log)
     assert [e["node"] for e in log].count("free_api") == 1
-    assert [c[0] for c in fake.calls].count("locationBasedList2") == 7  # 관광지는 두 유형이고, 체험은 관광지 유형에서도 찾는다
+    assert [c[0] for c in fake.calls].count("locationBasedList2") == 8  # 관광지는 두 유형과 전통시장이고, 체험은 관광지 유형에서도 찾는다
 
 
 def test_closed_restaurants_are_dropped(portal):
@@ -135,3 +135,24 @@ def test_errors_never_contain_the_key(monkeypatch):
         b"<OpenAPI_ServiceResponse><returnReasonCode>30</returnReasonCode></OpenAPI_ServiceResponse>"))
     error = api.tour_places("부산", None, [{"domain": "hotels", "count": 1, "names": [], "exclude": []}])["hotels"]["error"]
     assert error == "공공데이터포털 오류 30"
+
+
+def shop(no, title, code, lat="37.75"):
+    return {"contentid": no, "contenttypeid": "38", "title": title, "lclsSystm3": code, "mapx": "128.87", "mapy": lat, "addr1": "부산광역시 중구", "firstimage": "x"}
+
+
+def test_markets_are_sights_but_shops_are_not(monkeypatch):
+    rows = [shop("1", "올리브영 자갈치시장점", "SH040300"), shop("2", "신자갈치시장", "SH060200", "35.0"),
+            shop("3", "자갈치시장 별관", "SH060200"), shop("4", "부산 자갈치시장", "SH060200")]
+    replies = {"searchKeyword2": rows, "detailIntro2": [{"opentime": "05:00~22:00", "restdateshopping": "매월 첫째 화요일"}], "detailCommon2": [{}]}
+    monkeypatch.setattr(api, "_tour", lambda op, **params: replies[op])
+    found = api.tour_places("부산", {"lat": 37.75, "lon": 128.87}, [{"domain": "must_visit", "count": 2, "names": ["자갈치시장", "올리브영"], "exclude": []}])
+    places = found["must_visit"]["places"]
+    assert [p["name"] for p in places] == ["부산 자갈치시장"]  # 가깝고 이름이 똑같은 시장
+    assert places[0]["domain"] == "attractions" and places[0]["price_krw"] == 0
+    assert (places[0]["open"], places[0]["close"], places[0]["closed_weekdays"]) == ("05:00", "22:00", [1])
+
+
+def test_recommender_evidence_must_be_in_the_data():
+    place = {"name": "윤희횟집", "menu": "모둠회 / 매운탕", "tags": ["korean"], "matches": []}
+    assert tools.says(place, "모둠 회") and not tools.says(place, "해산물") and not tools.says(place, " ")

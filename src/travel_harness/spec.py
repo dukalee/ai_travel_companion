@@ -8,11 +8,12 @@ PLACES = ("places.csv", "hotels.csv", "researched/*.json")
 HOURS = ("hours.json", "researched/*.json")
 
 
-OPEN_FILES = "open/*.csv"  # 공공 파일: 착한가격업소, 호텔 등급
+OPEN_FILES = "open/*"  # 공공 파일: 착한가격업소, 호텔 등급, 지하철역, 지역 요금
 # 노드가 밖에서 정보를 가져오는 API. LLM 노드의 OpenAI는 _node가 붙인다. 테스트가 실제 호출과 견준다
 OSRM = "길찾기(OSRM)"
 TOUR = "관광공사"
 PERMITS = "행정안전부"
+BUS = "국토교통부"
 
 
 def _node(kind, title, does, reads=(), writes=(), schema=None, tools=(), limit="",
@@ -58,7 +59,10 @@ WORKFLOW = {
         "draft": "제약은 지켰지만 아쉬운 점이 있어 다시 짜게 한 안. 다시 짠 안이 더 나쁘면 이것을 쓴다",
         "itinerary": "일자별 시간표",
         "cost_sum": "총비용(원)",
+        "transit": "구간마다 견준 지하철·버스·택시의 길, 시간, 비용과 추천. 자가용이면 비어 있다",
         "unmet_wishes": "하고 싶은 것, 먹고 싶은 것 중 일정에 넣지 못한 것",
+        "cautions": "고쳐 봤지만 남은 아쉬운 점(늦은 시작, 비슷한 끼니)",
+        "alternatives": "일정을 만들지 못했을 때, 바꾸면 되는 것",
         "violations": "제약 위반 목록",
         "retry_count": "검증 실패 횟수",
         "response": "사용자에게 보낼 최종 글",
@@ -88,8 +92,9 @@ WORKFLOW = {
         "clarify": _node("human", "답변 받기", "질문을 말풍선으로 보내고, 그래프를 멈춘 채 사용자의 답을 기다린다",
                          ["request", "missing", "question", "clarify_count", "suggestions"], ["request", "clarify_count"],
                          limit=f"최대 {MAX_CLARIFY}회", agent="사용자"),
-        "check_data": _node("code", "데이터 확인", "저장된 장소가 일정에 충분한지 세고 조사 작업을 만든다. 하고 싶은 것, 먹고 싶은 것, 숙소에 바라는 것에 맞는 곳이 없으면 그것부터 찾게 한다. 예전에 조사한 도시라도 끼니나 숙소가 모자라면 다시 조사하게 한다",
-                            ["constraints", "research_round"], ["research_jobs"], tools=["research_plan"], files_in=(*PLACES, "hours.json")),
+        "check_data": _node("code", "데이터 확인", "말한 이름이 장소인지 동네인지, 어디인지 관광공사 자료로 바로잡는다. 저장된 장소가 일정에 충분한지 세고 조사 작업을 만든다. 하고 싶은 것, 먹고 싶은 것, 숙소에 바라는 것에 맞는 곳이 없으면 그것부터 찾게 한다. 예전에 조사한 도시라도 끼니나 숙소가 모자라면 다시 조사하게 한다",
+                            ["constraints", "research_round"], ["constraints", "research_jobs"], tools=["settle_names", "research_plan"], files_in=(*PLACES, "hours.json"),
+                            apis=[TOUR], outside="관광공사에 말한 이름을 보내 같은 이름의 장소와 위치를 받는다"),
         "free_api": _node("code", "무료 API 조회", "관광공사에서 장소·운영시간·요금·소개를 찾고, 공공 파일(data/open)에서 식당 메뉴 가격과 호텔 성급을 채운다. 행정안전부 인허가로 폐업한 식당을 거른다. 요금이나 시간이 빠졌는데 공식 홈페이지를 아는 곳만 조사로 넘긴다",
                           ["constraints", "research_jobs", "edit", "pool"], ["research_jobs", "api_report"],
                           tools=["tour_places", "drop_closed"], limit="무료 한도 안에서", files_in=(*PLACES, "hours.json", OPEN_FILES),
@@ -103,7 +108,7 @@ WORKFLOW = {
         "verify_sources": _node("code", "출처 검증", "실제로 조회한 URL이 근거인 장소만 남겨 저장한다. 가격을 못 찾은 식당은 어림값을 쓰고 추정이라고 표시한다. 요금이 있는 숙소가 하나도 없으면 숙소 요금도 어림한다. 꼭 필요한 장소가 모자라면 다시 조사하게 한다",
                                 ["constraints", "research", "research_jobs", "research_round", "edit"],
                                 ["research_report", "research_round", "shortage"],
-                                tools=["verify_research", "shortage"],
+                                tools=["verify_research", "drop_closed", "shortage"],
                                 limit=f"{RESEARCH_TTL_DAYS}일간 재사용, 조사 최대 {MAX_RESEARCH}회", files_in=(*PLACES, "hours.json", OPEN_FILES),
                                 apis=[PERMITS], outside="조사로 새로 채운 식당이 폐업했는지 행정안전부에서 받는다. 식당 가격 어림값은 공공 파일에서 읽는다",
                                 files_out="researched/<도시>.json에 확인된 장소, 요금, 시간, 출처"),
@@ -111,24 +116,28 @@ WORKFLOW = {
                               ["constraints"], ["candidates"], "Picks", ["search_places"], "영역별 병렬, top X개",
                               agent="추천 에이전트", files_in=PLACES, expect=3,
                               lanes=[d for d in agents.BY_DOMAIN if d != "must_visit"]),
-        "join": _node("code", "후보 병합", "영역별 후보를 ID로 합치고, 장소 사이의 도로 거리와 시간을 길찾기 서버에서 한 번에 받는다",
+        "join": _node("code", "후보 병합", "영역별 후보를 ID로 합치고, 꼭 갈 곳과 동네 가운데 자료에 없는 것을 뺀 뒤, 장소 사이의 도로 거리와 시간을 길찾기 서버에서 한 번에 받는다",
                       ["candidates", "constraints"], ["pool", "constraints"], tools=["learn"],
                       apis=[OSRM], outside="장소 좌표만 보내고 도로 거리와 시간을 받는다"),
         "plan_route": _node("llm", "일정 구성", "추천받은 곳을 엮어 묵을 곳, 날마다 갈 곳과 순서, 어느 끼니를 어디서 먹을지 정한다. 시각과 비용은 정하지 않는다. 검사에 걸리면 까닭을 받아 다시 짠다",
                             ["constraints", "pool", "violations", "route", "plan_round"], ["route", "plan_round", "constraints"], "Route", ["brief"],
                             f"최대 {MAX_PLAN}회", agent="플래너 에이전트", files_in=HOURS, expect=8),
-        "optimize_route": _node("code", "동선·시간표", "플래너가 정한 순서대로 시각, 이동 시간, 비용을 계산한다. 플래너가 한도 안에 못 짜면 코드가 가까운 곳끼리 묶어 순서까지 정한다. 첫날 도착하기 전과 마지막 날 돌아가는 시간은 비워 둔다",
-                                ["pool", "constraints", "route", "excluded_ids"], ["itinerary", "cost_sum"],
-                                tools=["lay_out", "schedule", "trip_cost"], files_in=HOURS),
+        "optimize_route": _node("code", "동선·시간표", "플래너가 정한 순서대로 시각, 이동 시간, 비용을 계산한다. 플래너가 한도 안에 못 짜면 코드가 가까운 곳끼리 묶어 순서까지 정한다. 늦은 시작이나 비슷한 끼니가 이어지면 다른 곳이나 순서로 고쳐 본다. 첫날 도착하기 전과 마지막 날 돌아가는 시간은 비워 둔다",
+                                ["pool", "constraints", "route", "excluded_ids"], ["itinerary", "cost_sum", "route", "cautions"],
+                                tools=["lay_out", "schedule", "polish", "trip_cost"], files_in=HOURS),
         "validate": _node("code", "제약 검사", "휴무·운영시간·끼니·숙소·돌아가는 시각·예산(왕복 교통비 포함)을 검사한다. 플래너의 안이면 뜻한 대로 되지 않은 점도 찾아 돌려주고, 코드의 안이면 뺄 장소를 고른다",
                           ["itinerary", "cost_sum", "constraints", "pool", "route", "plan_round", "draft", "excluded_ids", "retry_count"],
                           ["violations", "retry_count", "excluded_ids", "route", "draft", "itinerary", "cost_sum", "constraints"],
                           tools=["validate_plan", "gaps", "exclusions"], limit=f"플래너 {MAX_PLAN}회, 코드 재계획 {MAX_REPLAN}회", files_in=HOURS),
         "write_itinerary": _node("llm", "일정 작성", "확정된 일정에 추천 이유를 쓴다. 장소·시간·비용은 바꾸지 못한다. 원하는 것 중 넣지 못한 것을 알린다",
-                                 ["itinerary", "constraints", "pool", "cost_sum"], ["itinerary", "response", "unmet_wishes"],
+                                 ["itinerary", "constraints", "pool", "cost_sum", "cautions"], ["itinerary", "response", "unmet_wishes"],
                                  "Writeup", agent="일정 작성 에이전트", expect=5),
-        "infeasible": _node("code", "실패 안내", "왜 일정을 만들지 못했는지 알린다. 장소가 부족한 것과 조건이 안 맞는 것을 구분한다",
-                            ["missing", "violations", "constraints"], ["response"], files_in=(*PLACES, "hours.json")),
+        "transit_agent": _node("llm", "교통편 비교", "대중교통 여행이면 이동 구간마다 지하철, 버스, 택시의 길과 시간, 비용을 코드가 계산하고, 에이전트가 무엇이 나은지 정해 까닭을 쓴다. 시간표에 늦는 방법과 예산을 넘는 선택은 코드가 막는다",
+                               ["itinerary", "constraints", "origin", "cost_sum"], ["transit"], "TransitAdvice", ["compare", "settle"], "대중교통일 때만",
+                               agent="교통 에이전트", files_in=(OPEN_FILES,), expect=5, apis=[BUS],
+                               outside="국토교통부에 두 곳의 좌표를 보내 한 번에 가는 버스 번호를 받는다(활용 신청한 키일 때). 지하철은 내려받아 둔 역 위치로, 택시는 지역 기본요금과 도로 거리로 계산한다. OpenAI에는 방법마다의 시간과 비용만 보내고 출발지 이름과 역 이름은 보내지 않는다"),
+        "infeasible": _node("code", "실패 안내", "왜 일정을 만들지 못했는지 알린다. 장소가 부족한 것과 조건이 안 맞는 것을 구분하고, 예산·꼭 갈 곳·날짜·기간을 바꿔 실제로 짜 본 뒤 되는 안을 알린다",
+                            ["missing", "violations", "constraints", "pool", "excluded_ids"], ["response", "alternatives"], tools=["ways_out"], files_in=(*PLACES, "hours.json")),
         "edit_request": _node("llm", "수정 요청 읽기", "완성된 일정을 두고 한 말에서 무엇을 바꿀지 읽는다. 질문이면 답하고, 새로 원하는 곳이 저장돼 있지 않으면 조사하게 한다",
                               ["message", "itinerary", "constraints", "cost_sum", "pool", "proposal", "history", "talk", "passed"],
                               ["edit", "research_jobs", "research_round", "decision", "proposal", "passed", "talk", "response", "suggest", "suggestions"], "PlanEdit",
@@ -145,8 +154,8 @@ WORKFLOW = {
         "apply_edit": _node("code", "반영·되돌리기", "승인하면 일정을 바꾸고 이전 일정을 남긴다. 거절하면 그대로 두고, 되돌리기면 이전 일정을 꺼낸다",
                             ["decision", "proposal", "history", "passed", "talk", "itinerary", "cost_sum", "constraints", "unmet_wishes"],
                             ["itinerary", "cost_sum", "constraints", "unmet_wishes", "history", "passed", "proposal", "response", "talk"]),
-        "end": _node("io", "앱에 결과 표시", "날짜마다 시간표와 지도를 나란히 보여 준다. 이동 구간마다 색이 다르다. 장소를 누르면 여행 그래프와 따로 도는 장소 정보(place_info.py)가 관광공사 자료에서 사진, 소개, 메뉴를 찾는다",
-                     ["response", "itinerary", "cost_sum", "unmet_wishes", "route", "suggestions"], agent="앱 화면",
+        "end": _node("io", "앱에 결과 표시", "날짜마다 시간표와 지도를 나란히 보여 준다. 이동 구간마다 색이 다르고, 대중교통이면 구간마다 탈것을 견주어 보여 준다. 장소를 누르면 여행 그래프와 따로 도는 장소 정보(place_info.py)가 관광공사 자료에서 사진, 소개, 메뉴를 찾는다",
+                     ["response", "itinerary", "cost_sum", "transit", "unmet_wishes", "cautions", "alternatives", "route", "suggestions"], agent="앱 화면",
                      apis=[OSRM, TOUR], outside="지도에 그릴 도로 모양은 OSRM에서, 지도 그림은 OpenFreeMap에서 받는다. 시간표 사진은 관광공사에서만 받는다. 장소를 누르면 관광공사에서 소개와 사진을 받고, 거기 없는 곳만 저장된 출처 페이지를 열어 OpenAI가 읽는다"),
     },
     "edges": [
@@ -180,8 +189,10 @@ WORKFLOW = {
         _edge("validate", "plan_route", "플래너가 다시 짬", "violations"),
         _edge("validate", "optimize_route", "그래도 안 되면 프로그램이 짬", "violations", "excluded_ids"),
         _edge("validate", "infeasible", "끝내 안 됨", "violations"),
+        _edge("validate", "transit_agent", "위반 없음, 대중교통", "itinerary", "cost_sum"),
         _edge("write_itinerary", "end", "", "response", "itinerary"),
-        _edge("infeasible", "end", "", "response"),
+        _edge("transit_agent", "end", "", "transit"),
+        _edge("infeasible", "end", "", "response", "alternatives"),
         _edge("start", "edit_request", "일정이 완성된 뒤의 말", "message"),
         _edge("start", "apply_edit", "되돌리기 버튼", "decision"),
         _edge("edit_request", "free_api", "저장된 곳에 없음", "research_jobs"),
@@ -194,8 +205,38 @@ WORKFLOW = {
         _edge("revise", "end", "되는 안 없음", "response"),
         _edge("propose", "confirm", "", "proposal"),
         _edge("confirm", "apply_edit", "승인 또는 거절", "decision"),
-        _edge("apply_edit", "end", "", "itinerary", "response"),
+        _edge("apply_edit", "transit_agent", "대중교통, 바뀐 일정", "itinerary", "cost_sum"),
+        _edge("apply_edit", "end", "자가용이거나 거절", "itinerary", "response"),
     ],
+}
+
+
+# 코드가 부르는 도구: [쉬운 이름, 하는 일, 있는 파일, 갈래]. 화면은 이것으로 서브에이전트와 도구를 나누어 보여 준다.
+# 모델이 고르는 것이 아니라 단계마다 정해진 순서로 부른다
+WORKFLOW["tools"] = {
+    "search_places": ["저장된 장소 찾기", "도시와 분야에 맞는 장소를 꺼냅니다", "store.py", "찾기"],
+    "settle_names": ["이름 확인", "말한 이름이 장소인지 동네인지, 어디인지 확인합니다", "names.py", "찾기"],
+    "research_plan": ["더 찾을 것 정하기", "저장된 장소로 모자란 것을 셉니다", "research.py", "찾기"],
+    "tour_places": ["관광공사 조회", "장소, 시간, 요금, 소개를 받습니다", "public_api.py", "찾기"],
+    "look_up": ["추천할 곳 조회", "물어본 종류의 장소를 받습니다", "suggest.py", "찾기"],
+    "read_pages": ["홈페이지 읽기", "아는 주소의 글을 가져옵니다", "agents/homepage.py", "찾기"],
+    "learn": ["도로 거리 받기", "장소 사이의 거리와 시간을 받습니다", "roads.py", "찾기"],
+    "brief": ["후보 정리", "플래너가 읽을 후보와 거리표를 만듭니다", "planner.py", "계산"],
+    "transfer": ["오가는 길 계산", "출발지에서 여행지까지 시간과 요금을 어림합니다", "moves.py", "계산"],
+    "lay_out": ["시간표 계산", "플래너가 정한 순서에 시각을 붙입니다", "planner.py", "계산"],
+    "schedule": ["순서까지 짜기", "플래너가 못 짜면 코드가 순서도 정합니다", "timetable.py", "계산"],
+    "trip_cost": ["총비용 계산", "숙소, 식사, 입장료, 교통비를 더합니다", "moves.py", "계산"],
+    "compare": ["교통편 계산", "지하철, 버스, 택시의 길과 시간, 비용을 구합니다", "transit.py", "계산"],
+    "revise": ["수정안 계산", "바꿔 달라는 대로 시간표를 다시 짭니다", "edit.py", "계산"],
+    "ways_out": ["되는 방법 찾기", "예산, 날짜, 기간을 바꿔 실제로 짜 봅니다", "options.py", "계산"],
+    "drop_closed": ["폐업 확인", "문 닫은 식당을 뺍니다", "public_api.py", "검사와 고치기"],
+    "verify_research": ["근거 확인", "출처와 위치, 요금이 확인된 곳만 남깁니다", "research.py", "검사와 고치기"],
+    "shortage": ["모자란 곳 세기", "끼니와 숙소가 충분한지 셉니다", "research.py", "검사와 고치기"],
+    "validate_plan": ["규칙 검사", "휴무, 영업시간, 끼니, 예산을 검사합니다", "checks.py", "검사와 고치기"],
+    "gaps": ["플래너 뜻과 비교", "뜻한 대로 되지 않은 점을 찾습니다", "planner.py", "검사와 고치기"],
+    "exclusions": ["뺄 곳 고르기", "규칙을 어기게 한 장소를 고릅니다", "checks.py", "검사와 고치기"],
+    "polish": ["아쉬운 점 고치기", "늦은 시작과 비슷한 끼니를 고칩니다", "polish.py", "검사와 고치기"],
+    "settle": ["교통편 확정", "늦거나 예산을 넘는 선택을 막습니다", "transit.py", "검사와 고치기"],
 }
 
 
@@ -220,7 +261,8 @@ WORKFLOW["easy"] = [
         _step("clarify", "나", "질문에 답하거나, 정리한 조건이 맞는지 확인합니다.", ["질문이나 조건 목록"], [], ["내 답"],
               back=f"답하면 처음으로 돌아가 조건을 다시 읽습니다 (최대 {MAX_CLARIFY}번)")]},
     {"title": "장소 찾기", "about": "저장된 장소가 충분하면 첫 줄만 하고 넘어갑니다. 웹 검색은 하지 않습니다.", "steps": [
-        _step("check_data", "장소 수 확인", "저장된 식당, 숙소, 볼거리가 이번 여행에 충분한지 셉니다.", ["여행 조건", "저장된 장소"], [], ["더 찾을 목록"]),
+        _step("check_data", "장소 수 확인", "말한 이름이 장소인지 동네인지 자료로 확인하고, 저장된 식당, 숙소, 볼거리가 충분한지 셉니다.", ["여행 조건", "저장된 장소"], ["한국관광공사 API: 말한 이름과 위치 확인"], ["바로잡은 이름과 위치", "더 찾을 목록"],
+              sources=[("말한 이름", KTO, "장소인지 동네인지, 위치", "국문 관광정보: searchKeyword2")]),
         _step("free_api", "공공데이터 조회", "모자란 장소를 공공데이터에서 찾고, 폐업한 식당을 뺍니다.",
               ["더 찾을 목록", "저장된 장소", "착한가격업소·호텔 등급 파일"], ["한국관광공사 API: 장소, 시간, 요금, 소개", "행정안전부 API: 폐업한 식당 확인"], ["저장된 장소에 추가"], when="장소가 모자랄 때", sources=[
                   ("숙소", KTO, "위치, 객실 요금, 정원", "국문 관광정보: locationBasedList2, detailInfo2, detailCommon2"),
@@ -241,12 +283,18 @@ WORKFLOW["easy"] = [
               ["여행 조건", "저장된 장소"], [f"{AI}: 고르고 이유 쓰기"], ["분야별 추천"]),
         _step("join", "추천 모으기", "추천을 하나로 합치고 장소 사이의 길을 알아봅니다.", ["분야별 추천"], ["길찾기 서버: 장소 사이 거리와 시간"], ["전체 후보"]),
         _step("plan_route", "플래너 에이전트", "묵을 곳, 날마다 갈 곳과 순서, 끼니를 정합니다.", ["여행 조건", "전체 후보", "영업시간"], [f"{AI}: 하루 구성 짜기"], ["하루하루의 순서"]),
-        _step("optimize_route", "시간표 계산", "도착 시각, 이동 시간, 비용을 계산합니다.", ["하루하루의 순서", "영업시간"], [], ["시간표", "총비용"]),
+        _step("optimize_route", "시간표 계산", "도착 시각, 이동 시간, 비용을 계산합니다. 늦은 시작이나 비슷한 끼니는 스스로 고쳐 봅니다.", ["하루하루의 순서", "영업시간"], [], ["시간표", "총비용", "남은 아쉬운 점"]),
         _step("validate", "규칙 검사", "휴무, 영업시간, 끼니, 예산, 귀가 시각을 지켰는지 봅니다.", ["시간표", "총비용", "영업시간"], [], ["고칠 점"],
               back=f"어긋나면 플래너가 다시 짭니다 (모두 {MAX_PLAN}번). 그래도 안 되면 프로그램이 짭니다")]},
     {"title": "보여 주기", "about": "완성된 일정을 앱 화면에 펼칩니다.", "steps": [
         _step("write_itinerary", "설명 에이전트", "장소마다 고른 이유를 씁니다. 장소, 시간, 돈은 바꾸지 못합니다.", ["시간표", "전체 후보"], [f"{AI}: 이유 쓰기"], ["완성된 일정", "넣지 못한 것"]),
-        _step("infeasible", "실패 안내", "왜 만들지 못했는지, 무엇을 바꾸면 되는지 알립니다.", ["고칠 점", "저장된 장소"], [], ["안내 글"], when="조건에 맞는 일정이 없을 때"),
+        _step("transit_agent", "교통 에이전트", "구간마다 지하철, 버스, 택시를 견주어 무엇이 나은지 정하고 까닭을 씁니다. 시간과 비용은 프로그램이 계산합니다.",
+              ["시간표", "지하철역·지역 요금 파일"], ["국토교통부 API: 한 번에 가는 버스 번호", f"{AI}: 견주어 고르기"], ["구간마다 추천 교통편"], when="대중교통 여행일 때",
+              back="설명 에이전트와 동시에 일합니다. 일정을 고치면 다시 견줍니다", sources=[
+                  ("지하철", "도시철도 역사정보 파일", "역 위치, 노선", "data/open/subway.json (국가철도공단)"),
+                  ("요금", "지방공공요금 파일", "지역별 지하철·버스·택시 기본요금", "data/open/fares.csv (행정안전부)"),
+                  ("버스", "국토교통부 API", "정류장, 지나는 노선 (활용 신청이 필요)", "BusSttnInfo, BusRouteInfo")]),
+        _step("infeasible", "실패 안내", "왜 만들지 못했는지, 무엇을 얼마나 바꾸면 되는지 실제로 짜 보고 알립니다.", ["고칠 점", "전체 후보", "저장된 장소"], [], ["안내 글", "되는 방법"], when="조건에 맞는 일정이 없을 때"),
         _step("end", "앱 화면", "시간표, 지도, 예산을 보여 줍니다. 장소를 누르면 사진과 소개가 뜹니다.",
               ["완성된 일정"], ["길찾기 서버: 지도에 그릴 길 모양", "한국관광공사 API: 누른 장소의 사진과 소개"], ["누른 장소의 정보"],
               sources=[("누른 장소", KTO, "소개, 사진, 메뉴, 객실 요금", "국문 관광정보: detailCommon2, detailIntro2, detailInfo2, detailImage2")])]},

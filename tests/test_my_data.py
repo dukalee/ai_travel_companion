@@ -3,9 +3,12 @@ import json
 from datetime import date, timedelta
 
 import pytest
+from langgraph.types import Command
 
 from travel_harness import config, my_data, names, place_info, public_api, store, suggest, tools, webpage
+from travel_harness.demo import TOPICS, DemoLLM
 from travel_harness.graph import build_graph, run_config
+from travel_harness.nodes import GO, REQUIRED
 
 from .fakes import FULL, FakeLLM, good_research, place
 from .test_public_api import TRIP, Portal
@@ -158,3 +161,26 @@ def test_popup_keeps_the_old_answer_when_a_new_look_finds_nothing(monkeypatch):
     assert place_info._record(CITY, spot, lambda: pytest.fail("다시 찾으면 안 된다")) == first
     assert place_info._record(CITY, spot, lambda: None, again=True) == first
     assert place_info._record(CITY, spot, lambda: {**page, "summary": "새것"}, again=True)["summary"] == "새것"
+
+
+def test_knowing_the_city_does_not_skip_any_question(research_dir):
+    """내 데이터는 장소를 다시 찾지 않으려고 쓸 뿐이다. 여행 조건은 아는 도시라도 처음부터 모두 묻는다."""
+    run(FakeLLM({**TRIP_TO, "budget_krw": 1000000}, research=good_research))
+    assert CITY in tools.cities()
+    unknown = {**TRIP_TO, "origin": None, "start_date": None, "days": None, "party_size": None, "transport": None, "want_to_do": None,
+               "pace": None, "want_to_eat": None, "want_to_stay": None, "budget_krw": None, "confirmed": False}
+    log = []
+    result = build_graph(FakeLLM(unknown), log).invoke({"request": "강릉"}, run_config("again"))
+    assert result["missing"] == [k for k in REQUIRED if k != "destination"]
+    assert result["__interrupt__"] and "data_lookup" not in [e["node"] for e in log]  # 장소는 조건을 확인받은 뒤에만 본다
+
+
+def test_demo_asks_one_topic_at_a_time_before_planning():
+    graph, at = build_graph(DemoLLM()), run_config("demo")
+    result = graph.invoke({"request": "안내원: 어디로 가세요?\n사용자: 출발지: 서울, 도착지: 강릉"}, at)
+    for question, _ in TOPICS:
+        asked = result["__interrupt__"][0].value
+        assert question in asked["question"] and not asked["ready"]
+        result = graph.invoke(Command(resume="네"), at)
+    assert result["__interrupt__"][0].value["ready"]
+    assert graph.invoke(Command(resume=GO), at)["itinerary"]

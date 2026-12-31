@@ -77,6 +77,11 @@ def test_spec_lists_the_files_each_node_really_touches(monkeypatch):
         build_graph(llm).invoke({"request": "x"}, run_config("files"))
     for kind in ("activities", "hotels"):  # 저장된 장소로 추천에 답하는 길
         build_graph(FakeLLM({**FULL, "origin": None, "suggest": {"kind": kind, "wants": []}})).invoke({"request": "x"}, run_config(kind))
+    monkeypatch.setattr(store, "FRESH_DAYS", dict.fromkeys(store.FRESH_DAYS, -1))  # 모두 오래된 것으로 보아 다시 확인하는 길
+    monkeypatch.setattr(public_api, "again", lambda city, p: {**p, "open": "09:00", "close": "21:00", "breaks": [], "closed_weekdays": [], "price_krw": 10000, "weekend_price_krw": None, "capacity": 2})
+    build_graph(FakeLLM(trip, research=good_research)).invoke({"request": "x"}, run_config("old"))
+    monkeypatch.setattr(store, "FRESH_DAYS", dict.fromkeys(store.FRESH_DAYS, 90))
+    build_graph(FakeLLM({**trip, "destination": "속초", "origin": None, "suggest": {"kind": "activities", "wants": []}})).invoke({"request": "x"}, run_config("new"))
     graph = build_graph(FakeLLM(trip, research=good_research, edits=[
         edit(change("add", domain="meal", want="막국수"), conditions={"days": 3})]))
     for step in ({"request": "x"}, {"message": "하루 더", "decision": None}, Command(resume="apply")):

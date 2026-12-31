@@ -1,5 +1,5 @@
 """사용자가 말한 이름이 장소인지 동네인지, 어디인지를 공공데이터로 확인한다. 모델의 짐작보다 자료를 먼저 믿는다."""
-from . import public_api, tools
+from . import my_data, public_api, tools
 
 
 def settle_names(constraints: dict) -> dict:
@@ -24,6 +24,9 @@ def settle_names(constraints: dict) -> dict:
         else:
             areas.append(a)
     for name in c.get("must_visit", []):
+        if my_data.find(city, name):  # 이미 아는 곳은 묻지 않는다
+            must.append(name)
+            continue
         found = look(name)
         if found["area"] and not found["place"] and not found["starts"]:  # 동네를 장소로 읽었다
             areas.append({"name": name, **found["area"]})

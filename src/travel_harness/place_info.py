@@ -1,7 +1,8 @@
 """일정에서 누른 장소의 자세한 정보. 여행 그래프와 따로 돌아서, 보는 동안에도 대화와 수정안은 그대로다.
 
 한국관광공사 자료가 있으면 그것을 쓴다(모델을 부르지 않는다). 없으면 에이전트(agents/details.py)가 저장된 출처 페이지를 읽거나,
-웹 검색을 켰을 때는 웹에서 찾는다. 실제로 연 페이지가 근거인 항목만 남긴다. 결과는 RESEARCH_TTL_DAYS일 동안 다시 쓴다.
+웹 검색을 켰을 때는 웹에서 찾는다. 실제로 연 페이지가 근거인 항목만 남긴다. 결과는 영역별 기한(config.FRESH_DAYS)까지 다시 쓰고,
+기한이 지나면 새로 찾되 찾지 못하면 저장된 것을 계속 쓴다.
 사진은 파일로 저장하지 않고 주소만 남긴다.
 """
 import hashlib
@@ -18,7 +19,7 @@ from langgraph.graph import END, START, StateGraph
 
 from . import config, public_api, tools, webpage
 from .agents import details
-from .config import RESEARCH_TTL_DAYS
+from .config import FRESH_DAYS
 from .webpage import read as _read
 
 PROOF = {"address": ("address",), "summary": ("summary",), "items": ("items", "price"), "price_note": ("price", "items"),
@@ -30,6 +31,7 @@ MAX_PHOTOS = 8
 class InfoState(TypedDict, total=False):
     city: str
     place: dict
+    again: bool
     info: dict
 
 
@@ -38,10 +40,11 @@ def _file(city: str, place: dict):
 
 
 def _saved(path) -> dict | None:
-    if not path.exists():
-        return None
-    record = json.loads(path.read_text(encoding="utf-8"))
-    return record if record["looked_at"] >= (date.today() - timedelta(days=RESEARCH_TTL_DAYS)).isoformat() else None
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def _fresh(record: dict, domain: str) -> bool:
+    return record["looked_at"] >= (date.today() - timedelta(days=FRESH_DAYS[domain])).isoformat()
 
 
 def _cover(page: str, url: str) -> str | None:
@@ -121,15 +124,18 @@ def _look_up(llm, city: str, place: dict) -> dict:
 _busy, _guard = {}, threading.Lock()
 
 
-def _record(city: str, place: dict, find) -> dict:
-    """저장해 둔 정보. 없으면 find()로 찾아 저장한다."""
+def _record(city: str, place: dict, find, again: bool = False) -> dict:
+    """저장해 둔 정보. 없거나 오래됐거나 다시 확인하라고 하면(again) find()로 찾아 저장한다."""
     path = _file(city, place)
     with _guard:
         lock = _busy.setdefault(path, threading.Lock())
     with lock:  # 같은 곳을 연달아 눌러도 한 번만 조사한다
-        if record := _saved(path):
-            return record
+        old = _saved(path)
+        if old and not again and _fresh(old, place["domain"]):
+            return old
         info = find() or {"pages": [], "photos": []}
+        if old and not info["pages"]:  # 새로 찾지 못했으면 앞서 확인한 것을 그 날짜와 함께 보여 준다
+            return old
         record = {**info, "looked_at": date.today().isoformat()}
         if info["pages"]:  # 근거를 하나도 못 찾았으면 다음에 다시 찾는다
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,7 +157,7 @@ def build(llm):
     """장소 하나를 받아 정보를 돌려주는 작은 그래프."""
     def place_info(state: InfoState):
         city, place = state["city"], state["place"]
-        return {"info": _record(city, place, lambda: _look_up(llm, city, place))}
+        return {"info": _record(city, place, lambda: _look_up(llm, city, place), state.get("again", False))}
 
     g = StateGraph(InfoState)
     g.add_node("place_info", place_info)

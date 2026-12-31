@@ -164,6 +164,7 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
                 "price_estimated": place.get("price_estimated", False) or eaten > 0,
                 **({"meals_inside": eaten} if eaten else {}),
                 **({"price_unknown": True} if place.get("price_unknown") else {}),
+                **({"checked_on": place["checked_on"]} if place.get("checked_on") else {}),
                 **{k: place[k] for k in ("rating", "rating_count", "rating_url") if place.get(k)},
             })
             clock, here = end, place
@@ -232,6 +233,7 @@ def _plan(usable: list[dict], constraints: dict, preferred: set, keep_dinner: bo
                 "cost": night_cost(hotel, today, party), "travel_min": minutes,
                 "travel_cost": fare * heads, "source_url": hotel.get("source_url", ""),
                 "location_estimated": hotel.get("location_estimated", False), "price_estimated": hotel.get("price_estimated", False),
+                **({"checked_on": hotel["checked_on"]} if hotel.get("checked_on") else {}),
                 **{k: hotel[k] for k in ("stars", "rating", "rating_count", "rating_url") if hotel.get(k)},
             })
     return items

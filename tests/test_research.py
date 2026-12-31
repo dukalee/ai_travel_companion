@@ -32,13 +32,16 @@ def test_second_request_reuses_saved_research():
     assert "Research" not in llm.calls and result["violations"] == []
 
 
-def test_old_research_is_done_again(research_dir):
+def test_old_places_are_kept_and_not_searched_again(research_dir):
     run(FakeLLM(GANGNEUNG, research=good_research))
     for path in research_dir.glob("*.json"):
-        path.write_text(json.dumps({**json.loads(path.read_text("utf-8")), "researched_at": "2020-01-01"}), "utf-8")
+        saved = json.loads(path.read_text("utf-8"))
+        old = [{**p, "checked_at": "2020-01-01"} for p in saved["places"]]
+        path.write_text(json.dumps({**saved, "researched_at": "2020-01-01", "places": old}), "utf-8")
     llm = FakeLLM(GANGNEUNG, research=good_research)
-    run(llm)
-    assert "Research" in llm.calls
+    _, result = run(llm)
+    assert result["violations"] == [] and {j["domain"] for j in llm.jobs} <= {"restaurants"}  # 평점만 다시 찾는다
+    assert result["known"]["recheck"]["unconfirmed"] and "1월 1일에 확인한 정보" in result["response"]
 
 
 def test_known_city_is_not_researched():

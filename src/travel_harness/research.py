@@ -96,6 +96,14 @@ def _times(text) -> list[str]:
     return [f"{int(h):02d}:{m}" for h, m in re.findall(r"(?<!\d)(\d{1,2}):([0-5]\d)", text or "") if int(h) <= 29]
 
 
+def narrow_hours(raw: dict) -> dict:
+    """계절·요일별로 시간이 여럿이면 가장 좁은 범위를 쓴다. 자정을 넘기면 그날 안으로 자른다."""
+    open_at, closes = max(_times(raw["open"])), _times(raw["close"])
+    return {"open": open_at, "close": "23:59" if min(closes) <= open_at or min(closes) >= "24:00" else min(closes),
+            "breaks": [t for t in map(_times, raw["breaks"]) if len(t) == 2 and t[0] < t[1]],
+            "closed_weekdays": [d for d in raw["closed_weekdays"] if 0 <= d <= 6]}
+
+
 def _rating(raw: dict, opened: dict) -> dict:
     """실제로 조회한 페이지에서 본 평점만 남긴다."""
     if not 0 < (raw.get("rating") or 0) <= 5 or _url_key(raw.get("rating_url") or "") not in opened:
@@ -140,10 +148,7 @@ def verify_research(city: str, research: dict) -> dict:
             if reason:
                 dropped.append({"name": raw["name"], "domain": domain, "reason": reason})
                 continue
-            # 계절·요일별로 시간이 여럿이면 가장 좁은 범위를 쓴다. 자정을 넘기면 그날 안으로 자른다
-            open_at = "00:00" if hotel else max(opens)
-            close_at = "23:59" if hotel or min(closes) <= open_at or min(closes) >= "24:00" else min(closes)
-            breaks = [t for t in map(_times, raw["breaks"]) if len(t) == 2 and t[0] < t[1]]
+            hours = narrow_hours({**raw, "open": "00:00", "close": "23:59"} if hotel else raw)
             known.add(key)
             if domain in SIGHTS:
                 sights.append(raw)
@@ -158,9 +163,7 @@ def verify_research(city: str, research: dict) -> dict:
                 "tags": raw["tags"], "matches": raw["matches"], "source_url": raw["source_url"].strip() if raw["source_url"].strip().rstrip("/") in {u.rstrip("/") for u in result["sources"]}
                 else opened[_url_key(raw["source_url"])],
                 **{k: raw[k] for k in ("summary", "menu", "content_id", "address") if raw.get(k)},
-                "location_estimated": raw["location_estimated"], "open": open_at,
-                "close": close_at, "breaks": breaks,
-                "closed_weekdays": [d for d in raw["closed_weekdays"] if 0 <= d <= 6],
+                "location_estimated": raw["location_estimated"], **hours,
             })
     around = kept + [p for d in DOMAINS for p in search_places(city, d)]
     if len(around) >= 3:

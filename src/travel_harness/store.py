@@ -2,14 +2,16 @@
 import csv
 import hashlib
 import json
+import threading
 from datetime import date, timedelta
 from statistics import median
 
-from .config import DATA_DIR, RESEARCH_DIR, RESEARCH_TTL_DAYS
+from .config import DATA_DIR, FRESH_DAYS, RESEARCH_DIR, RESEARCH_TTL_DAYS
 
 DOMAINS = ["attractions", "restaurants", "hotels", "activities"]
 SIGHTS = ("attractions", "activities")
 FICTIONAL = {"가온시"}  # 테스트용 가상 도시. 웹에서 찾지 않는다
+_writing = threading.RLock()  # 웹 서버의 여러 요청이 같은 도시를 함께 고치지 않게 한다
 
 
 def _rows(name):
@@ -45,23 +47,31 @@ def search_places(city: str, domain: str, preferences=()) -> list[dict]:
             "tags": row["tags"].split(";"), "source_url": row.get("source_url") or "",
         })
     for place in load_research(city).get("places", []):
-        if place["domain"] == domain:
-            found.append({k: v for k, v in place.items()
-                          if k not in ("open", "close", "breaks", "closed_weekdays")})
+        if place["domain"] == domain and not place.get("closed"):
+            found.append({**{k: v for k, v in place.items()
+                             if k not in ("open", "close", "breaks", "closed_weekdays", "checked_at")},
+                          **({"checked_on": place["checked_at"]} if is_stale(place) else {})})  # 오래된 정보라고 알릴 날짜
     wanted = {w.lower() for w in preferences}
     return sorted(found, key=lambda p: (-len(wanted & set(p["tags"])), p["id"]))
 
 
 def cities() -> list[str]:
     known = {r["city"] for name in ("places.csv", "hotels.csv") for r in _rows(name)}
-    return sorted(known | {saved["city"] for saved in _saved_research() if saved["places"]})
+    return sorted(known | {saved["city"] for saved in _saved_research() if any(not p.get("closed") for p in saved["places"])})
 
 
 def _saved_research() -> list[dict]:
-    """유효 기간이 지나지 않은 조사 결과."""
+    """내 장소 데이터. 장소는 오래돼도 남기고, 확인한 날이 없던 예전 장소는 도시를 조사한 날로 본다.
+    '이만큼 찾아봤다'는 기록(asked)만 기한이 지나면 지워 모자란 곳을 다시 찾게 한다."""
     oldest = (date.today() - timedelta(days=RESEARCH_TTL_DAYS)).isoformat()
     saved = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(RESEARCH_DIR.glob("*.json"))]
-    return [s for s in saved if s["researched_at"] >= oldest]
+    return [{**s, "asked": s["asked"] if s["researched_at"] >= oldest else {},
+             "places": [{"checked_at": s["researched_at"], **p} for p in s["places"]]} for s in saved]
+
+
+def is_stale(place: dict) -> bool:
+    """마지막으로 확인한 지 영역별 기한(FRESH_DAYS)이 지났는지."""
+    return place["checked_at"] < (date.today() - timedelta(days=FRESH_DAYS[place["domain"]])).isoformat()
 
 
 def load_research(city: str) -> dict:
@@ -69,16 +79,20 @@ def load_research(city: str) -> dict:
 
 
 def save_research(city: str, places: list[dict], asked: dict) -> None:
-    before = load_research(city)
-    merged = {p["id"]: p for p in [*before.get("places", []), *places]}
-    record = {"city": city, "researched_at": before.get("researched_at") or date.today().isoformat(),
-              "asked": {**before.get("asked", {}), **asked}, "places": list(merged.values())}
-    RESEARCH_DIR.mkdir(parents=True, exist_ok=True)
-    # 도시 이름은 사용자 입력에서 오므로 파일 이름에는 해시만 쓴다
-    path = RESEARCH_DIR / f"{hashlib.sha256(city.encode()).hexdigest()[:16]}.json"
-    part = path.with_suffix(".tmp")
-    part.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-    part.replace(path)
+    """places는 방금 확인한 곳이다. 오늘 날짜를 적어 더하거나 고친다."""
+    today = date.today().isoformat()
+    with _writing:
+        before = load_research(city)
+        merged = {p["id"]: p for p in [*before.get("places", []), *({**p, "checked_at": today} for p in places)]}
+        old = before.get("asked", {})
+        record = {"city": city, "researched_at": before["researched_at"] if old else today,
+                  "asked": {**old, **asked}, "places": list(merged.values())}
+        RESEARCH_DIR.mkdir(parents=True, exist_ok=True)
+        # 도시 이름은 사용자 입력에서 오므로 파일 이름에는 해시만 쓴다
+        path = RESEARCH_DIR / f"{hashlib.sha256(city.encode()).hexdigest()[:16]}.json"
+        part = path.with_suffix(".tmp")
+        part.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        part.replace(path)
 
 
 def opening_hours() -> dict:

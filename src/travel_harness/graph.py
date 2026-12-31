@@ -34,7 +34,7 @@ def route_after_constraints(state: TravelState):
         return "infeasible" if state.get("clarify_count", 0) >= MAX_CLARIFY else "ask_user"
     if not state["confirmed"] and state.get("clarify_count", 0) < MAX_CLARIFY:
         return "summarize"
-    return "check_data"
+    return "data_lookup"
 
 
 def _domain_agents(state: TravelState):
@@ -111,13 +111,14 @@ def build_graph(llm, log: list | None = None):
     retry = RetryPolicy(max_attempts=3)
     for name, fn in nodes.make_llm_nodes(llm).items():
         g.add_node(name, _logged(name, fn, log), retry_policy=retry)
-    for name in ["summarize", "clarify", "check_data", "free_api", "verify_sources", "join", "optimize_route", "validate", "infeasible",
+    for name in ["summarize", "clarify", "data_lookup", "check_data", "free_api", "verify_sources", "join", "optimize_route", "validate", "infeasible",
                  "revise", "confirm", "apply_edit"]:
         g.add_node(name, _logged(name, getattr(nodes, name), log))
 
     g.add_conditional_edges(START, route_start, ["constraints", "edit_request", "apply_edit"])
     g.add_conditional_edges("constraints", route_after_constraints,
-                            ["ask_user", "suggest", "infeasible", "summarize", "check_data"])
+                            ["ask_user", "suggest", "infeasible", "summarize", "data_lookup"])
+    g.add_edge("data_lookup", "check_data")
     # 추천을 물으면 답하고, 대화 중이었으면 이어서 조건을 묻는다
     g.add_conditional_edges("suggest", lambda state: END if state.get("edit") else "clarify", ["clarify", END])
     g.add_edge("ask_user", "clarify")

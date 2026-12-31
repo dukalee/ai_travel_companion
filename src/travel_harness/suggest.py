@@ -14,18 +14,21 @@ def _saved(city: str, domain: str) -> list[dict]:
 
 
 def look_up(c: dict, asked: dict, shown: list[str]) -> dict:
-    """{places, note}. 관광공사에서 먼저 찾고, 없거나 실패하면 저장된 장소를 쓴다. 이미 보여 준 곳은 뺀다."""
+    """{places, note}. 내 장소 데이터가 넉넉하면 그것만 쓰고, 모자라거나 원하는 것에 맞는 곳이 없으면 관광공사에서 모르는 곳을 더 찾아 저장한다.
+    이미 보여 준 곳은 뺀다."""
     city, domain, places, note = c["destination"], asked["kind"], [], ""
-    if city not in tools.FICTIONAL and public_api.has_tour():
-        job = {"domain": domain, "count": LOOK[domain], "names": [], "exclude": [], "skip": shown,
+    saved = [p for p in _saved(city, domain) if p["name"] not in shown]
+    enough = len(saved) >= LOOK[domain] and all(any(tools.fulfils(p, w) for p in saved) for w in asked["wants"])
+    if not enough and city not in tools.FICTIONAL and public_api.has_tour():
+        job = {"domain": domain, "count": LOOK[domain], "names": [], "exclude": [p["name"] for p in saved], "skip": shown,
                "wishes": list(dict.fromkeys([*asked["wants"], *(c.get(WISH.get(domain, "want_to_do")) or [])]))[:4]}
         found = public_api.tour_places(city, c.get("center"), [job])[domain]
         places, note = found["places"], found["error"]
         if domain == "restaurants" and places:
             places = public_api.drop_closed(city, {"kept": places, "dropped": []})["kept"]
-    if not places:
-        places = [p for p in _saved(city, domain) if p["name"] not in shown]
-    return {"places": [{**p, "id": f"s{n}"} for n, p in enumerate(places)], "note": note}
+        if new := tools.verify_research(city, {domain: {"places": places, "sources": found["sources"]}})["kept"]:
+            tools.save_research(city, new, {})
+    return {"places": [{**p, "id": f"s{n}"} for n, p in enumerate([*places, *saved])], "note": note}
 
 
 def has_taste(c: dict, asked: dict) -> bool:

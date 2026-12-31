@@ -164,7 +164,7 @@ const days = () => [...new Set(items.map((i) => i.day))];
 
 /* ---------- 대화 ---------- */
 // 노드 이름을 사용자가 읽을 말로 바꾼다
-const DOING = {transit_agent: '구간마다 지하철, 버스, 택시 비교', suggest: '추천할 곳 찾기', check_data: '저장된 장소 확인', free_api: '무료 공공 API에서 장소 찾기', research_agent: '공식 홈페이지에서 빠진 요금과 시간 확인',
+const DOING = {transit_agent: '구간마다 지하철, 버스, 택시 비교', suggest: '추천할 곳 찾기', data_lookup: '내 장소 데이터 확인', check_data: '모자란 장소 세기', free_api: '무료 공공 API에서 장소 찾기', research_agent: '공식 홈페이지에서 빠진 요금과 시간 확인',
   verify_sources: '출처 검증', domain_agent: '어울리는 장소 고르기', join: '후보 합치기', plan_route: '하루하루 구성하기', optimize_route: '시간과 비용 계산',
   validate: '영업시간과 예산 검사', write_itinerary: '일정 정리', infeasible: '결과 정리',
   edit_request: '무엇을 바꿀지 읽기', revise: '시간표와 비용 다시 계산', propose: '달라지는 점 정리'};
@@ -844,6 +844,8 @@ function drawNotes(box) {
   const note = (text) => el(list, 'li', {}, text);
   if (unpriced(items)) note(unpriced(items)).style.color = '#171d33';
   if (items.some((i) => i.price_estimated && i.domain === 'hotels')) note('숙소 요금을 찾지 못해 비슷한 숙소의 값으로 어림했습니다.');
+  const old = [...new Map(items.filter((i) => i.checked_on).map((i) => [i.name, i])).values()];
+  if (old.length) note(old.slice(0, 3).map((i) => i.name + '(' + Number(i.checked_on.slice(5, 7)) + '월 ' + Number(i.checked_on.slice(8)) + '일)').join(', ') + (old.length > 3 ? ' 외 ' + (old.length - 3) + '곳' : '') + '의 요금과 시간은 예전에 확인한 것이고 이번에는 다시 확인하지 못했습니다. 방문 전에 확인하세요.').style.color = '#171d33';
   if (guessed) note('식당 ' + guessed + '곳은 가격을 찾지 못해 이 지역 식당 가격으로 어림했습니다.');
   if (items.some((i) => i.meals_inside)) note('관광지나 체험 장소 안에서 먹는 밥값은 이 지역 식당 가격으로 어림했습니다.');
   note(trip.transport === 'car' ? '이동 시간은 차가 막히지 않을 때의 값이고, 비용은 기름값과 통행료를 어림한 값입니다.' : rides ? '교통 시간과 요금은 도로 거리, 역 위치, 지역 기본요금(행정안전부)으로 어림한 값입니다. 막히는 시간, 심야 할증, 환승 할인은 넣지 않았습니다. 떠나기 전에 길찾기로 확인하세요.' : '대중교통 시간과 요금은 노선이 아니라 거리로 어림한 값입니다. 떠나기 전에 길찾기로 확인하세요.');
@@ -880,9 +882,10 @@ const about = {};  // 이미 본 정보 {도시/place_id: Promise}
 const ITEMS = {restaurants: '메뉴', attractions: '볼거리와 할 거리', activities: '할 수 있는 것', hotels: '객실과 시설'};
 let opened = null, ridden = null;  // 지금 팝업에 띄운 장소나 구간(legs의 key)
 const sheet = $('#place');
-function look_up(s) {
+function look_up(s, again = false) {
   const key = trip.destination + '/' + s.place_id;
-  return about[key] ||= fetch('/api/place', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({thread_id: plan.thread_id, place_id: s.place_id})})
+  if (again) delete about[key];
+  return about[key] ||= fetch('/api/place', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({thread_id: plan.thread_id, place_id: s.place_id, again})})
     .then((r) => r.json()).catch(() => ({error: '정보를 불러오지 못했습니다'}))
     .then((found) => { if (found.error) delete about[key]; return found; });  // 실패한 것은 다시 누르면 다시 찾는다
 }
@@ -939,6 +942,15 @@ function compare(l) {  // 이 구간을 가는 방법을 모두 적고 나은 �
   sheet.hidden = false;
   sheet.focus({preventScroll: true});
 }
+function recheckNote(s, r) {  // 다시 확인한 결과. 일정은 저절로 바꾸지 않는다
+  if (r.closed.length) return '폐업한 것으로 확인됐습니다. 대화로 다른 곳으로 바꿔 주세요.';
+  if (r.unconfirmed.length) return '지금의 요금과 시간을 확인하지 못했습니다. 저장된 값을 그대로 씁니다.';
+  if (!r.confirmed.length) return '';
+  const c = r.changed[s.name];
+  if (!c) return '다시 확인했습니다. 저장된 값과 같습니다.';
+  const said = [c.open || c.close ? '영업시간' : '', 'price_krw' in c ? '요금(' + (c.price_krw ? won(c.price_krw) : '무료') + ')' : '', c.closed_weekdays ? '쉬는 날' : '', c.breaks ? '쉬는 시간' : ''].filter(Boolean);
+  return '바뀐 것이 있습니다: ' + said.join(', ') + '. 내 데이터는 고쳤고, 이 일정에는 앞의 값이 들어 있습니다.';
+}
 function show(s, found) {
   sheet.textContent = '';
   const all = sheet;
@@ -979,8 +991,18 @@ function show(s, found) {
     pages.filter((p) => web(p.url)).forEach((p) => { el(from, 'a', {href: p.url, target: '_blank', rel: 'noopener noreferrer'}, p.title); from.append(' '); });
     if (found?.looked_at) from.append(dated(found.looked_at) + '에 확인');
   }
+  if (found?.recheck && recheckNote(s, found.recheck)) el(body, 'p', {class: 'wait', role: 'status'}, recheckNote(s, found.recheck));
   const acts = el(body, 'div', {class: 'do'});
   el(acts, 'a', {href: 'https://map.kakao.com/link/map/' + spot(s), target: '_blank', rel: 'noopener noreferrer'}, '카카오맵');
+  if (found && !found.error) {
+    const ask = el(acts, 'button', {type: 'button'}, '다시 확인');
+    ask.onclick = async () => {
+      ask.disabled = true;
+      ask.textContent = '확인하는 중';
+      const next = await look_up(s, true);
+      if (opened === s) show(s, next);
+    };
+  }
   el(acts, 'button', {type: 'button'}, '대화로 바꾸기').onclick = () => { shut(); view('chat'); input.value = s.name + ' 대신 '; input.focus(); };
 }
 async function pick(index) {
@@ -1057,7 +1079,7 @@ function wayOut(group) {  // 가는 길이나 오는 길을 지도에서 본다
 }
 
 /* ---------- 지도 (MapLibre + OpenFreeMap) ---------- */
-const STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 __TITLE__
 let intro = null;
 let map = null, region = null;

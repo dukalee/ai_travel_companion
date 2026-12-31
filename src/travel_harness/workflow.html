@@ -11,7 +11,7 @@ header a{color:#1d5fa8}select{padding:6px;max-width:min(420px,100%)}header label
 main{display:grid;grid-template-columns:minmax(0,1fr) 440px;align-items:start}
 @media(max-width:1100px){main{grid-template-columns:1fr}}
 #scroll{overflow:auto;padding:12px}
-#graph{position:relative;width:1570px;height:2694px;margin:56px auto 0}
+#graph{position:relative;width:1570px;height:2864px;margin:56px auto 0}
 #graph svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .node{position:absolute;border:2px solid #aab6c3;border-top-width:7px;border-radius:9px;background:#fff;padding:5px 8px;
  text-align:left;font:12px/1.35 sans-serif;color:inherit;cursor:pointer;overflow:hidden;
@@ -109,10 +109,10 @@ body:not(.easy) #easy,.easy #graph,.easy .legend{display:none}
 const $ = (s) => document.querySelector(s);
 // 단계 구역. 같은 색 사각형을 이어 붙여 ㄱ자 구역을 만든다
 const BANDS = [
-  [360, -34, 770, 344, '#e9edf8', '1 여행 조건 듣기'], [888, 300, 242, 210, '#e9edf8'],
-  [184, 336, 694, 1074, '#e6f2ef', '2 장소 찾기'], [184, 1412, 694, 1054, '#f0ecf8', '3 고르고 일정 짜기'],
-  [360, 2468, 770, 204, '#f7efe0', '4 보여 주기'], [888, 2266, 242, 236, '#f7efe0'], [888, 2670, 242, 336, '#f7efe0'], [1188, 30, 274, 2626, '#eceff3', '5 말로 고치기'],
-  [896, 688, 228, 312, '#fbeaf0', '6 추천만 받기'],
+  [360, -34, 770, 344, '#e9edf8', '1 여행 조건 듣기'], [888, 300, 242, 380, '#e9edf8'],
+  [184, 336, 694, 1244, '#e6f2ef', '2 장소 찾기'], [184, 1582, 694, 1054, '#f0ecf8', '3 고르고 일정 짜기'],
+  [360, 2638, 770, 204, '#f7efe0', '4 보여 주기'], [888, 2436, 242, 236, '#f7efe0'], [888, 2840, 242, 336, '#f7efe0'], [1188, 30, 274, 2796, '#eceff3', '5 말로 고치기'],
+  [896, 858, 228, 312, '#fbeaf0', '6 추천만 받기'],
 ];
 const SVG = 'http://www.w3.org/2000/svg';
 // 모든 글자는 textContent로 넣는다. 모델과 웹에서 온 글을 HTML로 해석하지 않기 위해서다
@@ -130,31 +130,32 @@ const POS = {
   constraints: [370, 136, 340, 154],
   ask_user: [900, 0, 220, 143],
   clarify: [900, 184, 220, 130],
-  check_data: [370, 366, 340, 138],
-  free_api: [370, 572, 340, 332],
-  research_agent: [196, 980, 128, 178],
-  verify_sources: [370, 1238, 340, 158],
-  domain_agent: [196, 1486, 162, 182],
-  summarize: [900, 356, 220, 142],
-  suggest: [900, 734, 220, 258],
-  join: [370, 1738, 340, 138],
-  plan_route: [370, 1908, 340, 150],
-  optimize_route: [370, 2098, 340, 136],
-  validate: [370, 2286, 340, 152],
-  write_itinerary: [370, 2512, 340, 142],
-  transit_agent: [900, 2740, 220, 250],
-  infeasible: [900, 2286, 220, 154],
-  end: [900, 2528, 220, 120],
+  data_lookup: [370, 346, 340, 160],
+  check_data: [370, 536, 340, 138],
+  free_api: [370, 742, 340, 332],
+  research_agent: [196, 1150, 128, 178],
+  verify_sources: [370, 1408, 340, 158],
+  domain_agent: [196, 1656, 162, 182],
+  summarize: [900, 526, 220, 142],
+  suggest: [900, 904, 220, 258],
+  join: [370, 1908, 340, 138],
+  plan_route: [370, 2078, 340, 150],
+  optimize_route: [370, 2268, 340, 136],
+  validate: [370, 2456, 340, 152],
+  write_itinerary: [370, 2682, 340, 142],
+  transit_agent: [900, 2910, 220, 250],
+  infeasible: [900, 2456, 220, 154],
+  end: [900, 2698, 220, 120],
   edit_request: [1200, 70, 250, 300],
-  revise: [1200, 1440, 250, 230],
-  propose: [1200, 1744, 250, 180],
-  confirm: [1200, 2178, 250, 126],
-  apply_edit: [1200, 2368, 250, 250],
+  revise: [1200, 1610, 250, 230],
+  propose: [1200, 1914, 250, 180],
+  confirm: [1200, 2348, 250, 126],
+  apply_edit: [1200, 2538, 250, 250],
 };
 // 쉽게 보기 노선도: 역 자리 [x, y, 이름 자리(위 u, 아래 d, 오른쪽 위 s)]
 const STATIONS = {
   clarify: [70, 290, 'd'], ask_user: [175, 190, 'u'], summarize: [175, 390, 'd'], constraints: [285, 290, 's'],
-  check_data: [450, 290, 'd'], free_api: [510, 150, 'u'], research_agent: [645, 150, 'u'], verify_sources: [780, 150, 'u'],
+  data_lookup: [385, 290, 'u'], check_data: [450, 290, 'd'], free_api: [510, 150, 'u'], research_agent: [645, 150, 'u'], verify_sources: [780, 150, 'u'],
   domain_agent: [790, 290, 'd'], join: [895, 290, 'u'], plan_route: [1000, 290, 'd'], optimize_route: [1105, 290, 'u'], validate: [1210, 290, 'u'],
   write_itinerary: [1385, 290, 'd'], transit_agent: [1385, 170, 'u'], infeasible: [1315, 390, 'd'], end: [1535, 290, 's'],
   edit_request: [1290, 560, 'd'], revise: [1140, 560, 'd'], propose: [985, 560, 'd'], confirm: [830, 560, 'd'], apply_edit: [675, 560, 'd'],
@@ -166,7 +167,7 @@ const SIGNS = [[18, 60], [560, 60], [930, 180], [1205, 100], [1130, 480], [385, 
 const TRACKS = [
   ['M285 290L215 200Q205 190 190 190H160Q145 190 135 200L70 290', 0, ['constraints>ask_user', 'ask_user>clarify']],
   ['M285 290L215 380Q205 390 190 390H160Q145 390 135 380L70 290', 0, ['constraints>summarize', 'summarize>clarify']],
-  ['M285 290H450', 0, ['constraints>check_data']],
+  ['M285 290H385', 0, ['constraints>data_lookup']], ['M385 290H450', 1, ['data_lookup>check_data']],
   ['M450 290L500 163Q505 150 510 150', 1, ['check_data>free_api', 'check_data>research_agent']],
   ['M510 150H645', 1, ['free_api>research_agent', 'free_api>verify_sources', 'free_api>domain_agent', 'check_data>research_agent']],
   ['M645 150H780', 1, ['research_agent>verify_sources', 'free_api>verify_sources', 'free_api>domain_agent']],
@@ -193,12 +194,12 @@ const LANES = {
 const KO = {must_visit: '지정 장소', attractions: '관광지', restaurants: '식당', hotels: '숙소', activities: '액티비티'};
 const STORES = [
   [8, 136, 168, 154, '기본값', '출발·귀가 시각'],
-  [8, 366, 168, 126, '저장된 장소', '도시별 장소와 숙소 목록'],
-  [8, 572, 168, 332, '공공데이터', '관광공사, 행정안전부, 공공 파일'],
-  [8, 980, 168, 178, '공식 홈페이지', '아는 주소만 열기'],
-  [8, 1238, 168, 422, '찾은 장소', '확인된 곳만 30일 저장'],
-  [8, 1714, 168, 170, '길찾기 서버', '도로 거리와 시간'],
-  [8, 1908, 168, 516, '영업시간', '여닫는 시각, 쉬는 날'],
+  [8, 366, 168, 296, '내 장소 데이터', '한 번 찾은 곳을 계속 보관'],
+  [8, 742, 168, 332, '공공데이터', '관광공사, 행정안전부, 공공 파일'],
+  [8, 1150, 168, 178, '공식 홈페이지', '아는 주소만 열기'],
+  [8, 1408, 168, 422, '찾은 장소', '확인된 곳만 내 데이터에'],
+  [8, 1884, 168, 170, '길찾기 서버', '도로 거리와 시간'],
+  [8, 2078, 168, 516, '영업시간', '여닫는 시각, 쉬는 날'],
 ];
 // 경로와 이름표 위치. 레인이 있는 노드는 아래에서 따로 그린다
 const ROUTES = {
@@ -206,52 +207,53 @@ const ROUTES = {
   'constraints>ask_user': ['M710 170H800V60H900', 805, 112],
   'ask_user>clarify': ['M1010 143V184', 1010, 163],
   'clarify>constraints': ['M900 240H710', 805, 246],
-  'constraints>infeasible': ['M690 290V320H892V2250H1010V2286', 892, 1200],
-  'constraints>check_data': ['M540 290V366', 540, 332],
-  'check_data>domain_agent': ['M710 430H878V1450H540', 878, 928],
-  'verify_sources>infeasible': ['M710 1316H1060V2286', 1010, 1316],
-  'join>plan_route': ['M540 1860V1908', 540, 1884],
-  'plan_route>optimize_route': ['M540 2058V2098', 540, 2078],
-  'validate>plan_route': ['M370 2390H236V1983H370', 236, 2080],
-  'constraints>summarize': ['M710 275H800V427H900', 800, 398],
-  'summarize>clarify': ['M1010 356V314', 1010, 335],
-  'optimize_route>validate': ['M540 2220V2286', 540, 2253],
-  'validate>optimize_route': ['M370 2358H318V2158H370', 316, 2253],
-  'validate>infeasible': ['M710 2358H900', 805, 2358],
-  'validate>write_itinerary': ['M540 2438V2512', 540, 2481],
-  'write_itinerary>end': ['M710 2576H900', 805, 2576],
-  'validate>transit_agent': ['M690 2438V2476H790V2850H900', 790, 2720],
-  'transit_agent>end': ['M950 2740V2648', 950, 2706],
-  'apply_edit>transit_agent': ['M1325 2618V2850H1120', 1240, 2850],
-  'infeasible>end': ['M1010 2440V2528', 1010, 2497],
-  'check_data>free_api': ['M540 492V572', 540, 530],
-  'check_data>research_agent': ['M710 470H742V944H540', 794, 566],
-  'free_api>research_agent': ['M540 904V944', 540, 926],
-  'free_api>domain_agent': ['M710 690H878V1450H540', 826, 690],
-  'free_api>verify_sources': ['M710 892H890V1290H710', 935, 1120],
-  'research_agent>verify_sources': ['M540 1196V1238', 540, 1208],
-  'verify_sources>check_data': ['M370 1274H186V470H370', 110, 1198],
-  'verify_sources>domain_agent': ['M540 1396V1450', 540, 1424],
-  'domain_agent>join': ['M540 1698V1738', 540, 1712],
+  'constraints>infeasible': ['M690 290V320H892V2420H1010V2456', 892, 1370],
+  'constraints>data_lookup': ['M540 290V346', 540, 315],
+  'data_lookup>check_data': ['M540 506V536', 540, 521],
+  'check_data>domain_agent': ['M710 600H878V1620H540', 878, 1098],
+  'verify_sources>infeasible': ['M710 1486H1060V2456', 1010, 1486],
+  'join>plan_route': ['M540 2030V2078', 540, 2054],
+  'plan_route>optimize_route': ['M540 2228V2268', 540, 2248],
+  'validate>plan_route': ['M370 2560H236V2153H370', 236, 2250],
+  'constraints>summarize': ['M710 275H800V597H900', 800, 568],
+  'summarize>clarify': ['M1010 526V314', 1010, 335],
+  'optimize_route>validate': ['M540 2390V2456', 540, 2423],
+  'validate>optimize_route': ['M370 2528H318V2328H370', 316, 2423],
+  'validate>infeasible': ['M710 2528H900', 805, 2528],
+  'validate>write_itinerary': ['M540 2608V2682', 540, 2651],
+  'write_itinerary>end': ['M710 2746H900', 805, 2746],
+  'validate>transit_agent': ['M690 2608V2646H790V3020H900', 790, 2890],
+  'transit_agent>end': ['M950 2910V2818', 950, 2876],
+  'apply_edit>transit_agent': ['M1325 2788V3020H1120', 1240, 3020],
+  'infeasible>end': ['M1010 2610V2698', 1010, 2667],
+  'check_data>free_api': ['M540 662V742', 540, 700],
+  'check_data>research_agent': ['M710 640H742V1114H540', 794, 736],
+  'free_api>research_agent': ['M540 1074V1114', 540, 1096],
+  'free_api>domain_agent': ['M710 860H878V1620H540', 826, 860],
+  'free_api>verify_sources': ['M710 1062H890V1460H710', 935, 1290],
+  'research_agent>verify_sources': ['M540 1366V1408', 540, 1378],
+  'verify_sources>check_data': ['M370 1444H186V640H370', 110, 1368],
+  'verify_sources>domain_agent': ['M540 1566V1620', 540, 1594],
+  'domain_agent>join': ['M540 1868V1908', 540, 1882],
   // 추천을 물었을 때
-  'constraints>suggest': ['M710 205H846V800H900', 846, 730],
-  'suggest>clarify': ['M1120 780H1150V250H1120', 1150, 560],
-  'edit_request>suggest': ['M1200 350H1178V850H1120', 1178, 800],
-  'suggest>end': ['M1120 950H1142V2556H1120', 1142, 1120],
+  'constraints>suggest': ['M710 205H846V970H900', 846, 900],
+  'suggest>clarify': ['M1120 950H1150V250H1120', 1150, 730],
+  'edit_request>suggest': ['M1200 350H1178V1020H1120', 1178, 970],
+  'suggest>end': ['M1120 1120H1142V2726H1120', 1142, 1290],
   // 완성된 일정을 고치는 길
   'start>edit_request': ['M660 24H760V-22H1325V70', 1000, -22],
-  'start>apply_edit': ['M660 50H780V-40H1550V2506H1450', 1530, 640],
-  'edit_request>free_api': ['M1200 330H1140V612H710', 1010, 612],
-  'edit_request>revise': ['M1325 370V1440', 1325, 990],
-  'edit_request>apply_edit': ['M1450 220H1500V2430H1450', 1460, 460],
-  'edit_request>end': ['M1450 130H1525V2674H1010V2648', 1480, 1170],
-  'free_api>revise': ['M710 660H1160V1490H1200', 1010, 660],
-  'verify_sources>revise': ['M710 1362H1176V1540H1200', 1010, 1366],
-  'revise>propose': ['M1325 1670V1744', 1325, 1706],
-  'revise>end': ['M1450 1590H1525V2674H1010V2648', 1490, 1590],
-  'propose>confirm': ['M1325 1924V2178', 1325, 2146],
-  'confirm>apply_edit': ['M1325 2304V2368', 1325, 2336],
-  'apply_edit>end': ['M1200 2576H1120', 1160, 2576],
+  'start>apply_edit': ['M660 50H780V-40H1550V2676H1450', 1530, 810],
+  'edit_request>free_api': ['M1200 330H1140V782H710', 1010, 782],
+  'edit_request>revise': ['M1325 370V1610', 1325, 1160],
+  'edit_request>apply_edit': ['M1450 220H1500V2600H1450', 1460, 630],
+  'edit_request>end': ['M1450 130H1525V2844H1010V2818', 1480, 1340],
+  'free_api>revise': ['M710 830H1160V1660H1200', 1010, 830],
+  'verify_sources>revise': ['M710 1532H1176V1710H1200', 1010, 1536],
+  'revise>propose': ['M1325 1840V1914', 1325, 1876],
+  'revise>end': ['M1450 1760H1525V2844H1010V2818', 1490, 1760],
+  'propose>confirm': ['M1325 2094V2348', 1325, 2316],
+  'confirm>apply_edit': ['M1325 2474V2538', 1325, 2506],
+  'apply_edit>end': ['M1200 2746H1120', 1160, 2746],
 };
 const laneBox = (name, i) => {
   const [x, y, w, h] = POS[name], gap = 8;
@@ -296,7 +298,7 @@ function draw() {
     });
     labels[key] = el(graph, 'div', {class: 'label' + (x === 805 ? ' side' : ''), style: 'left:' + x + 'px;top:' + y + 'px'});
   });
-  ['M176 213H370', 'M176 430H370', 'M370 643H176', 'M196 1068H176', 'M370 1316H176', 'M176 1558H196', 'M176 1791H370', 'M176 1932H370', 'M176 2122H370', 'M176 2410H370'].forEach((d) =>
+  ['M176 213H370', 'M370 435H176', 'M176 600H370', 'M370 813H176', 'M196 1238H176', 'M370 1486H176', 'M176 1728H196', 'M176 1961H370', 'M176 2102H370', 'M176 2292H370', 'M176 2580H370'].forEach((d) =>
     el(svg, 'path', {d, fill: 'none', stroke: '#7b8a9c', 'stroke-dasharray': '5 4', 'marker-end': 'url(#a)', ...(/^M(196 1068|370 643|176 1791)/.test(d) ? {'marker-start': 'url(#a)'} : {})}));
   STORES.forEach(([x, y, w, h, name, text]) => {
     const box = el(graph, 'div', {class: 'store', style: 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px'});
@@ -425,9 +427,9 @@ function drawInfo(node, state, got, lanes) {
   part('읽는 것', s.reads); part('쓰는 도구', spec.nodes[node].tools.map((f) => [toolName(f), spec.tools[f]?.[1]])); part('묻는 곳', s.tools); part('남기는 것', s.writes);
   if (s.sources.length) { const d = el(box, 'details', {class: 'calls'}); el(d, 'summary', {}, '어느 API와 파일에서 무엇을 받는지'); sourceTable(d, s.sources, false); }
 }
-const RESULT = {constraints: ['constraints'], check_data: ['research_jobs'], free_api: ['api_report'], verify_sources: ['research_report'], domain_agent: ['candidates'], join: ['pool'],
+const RESULT = {constraints: ['constraints'], data_lookup: ['known'], check_data: ['research_jobs'], free_api: ['api_report'], verify_sources: ['research_report'], domain_agent: ['candidates'], join: ['pool'],
   plan_route: ['route'], optimize_route: ['cost_sum'], validate: ['violations'], infeasible: ['alternatives'], transit_agent: ['transit'], edit_request: ['edit'], revise: ['proposal'], confirm: ['decision']};
-const RESULT_KO = {research_jobs: '더 찾을 것', api_report: '공공데이터', research_report: '확인한 장소', candidates: '추천', pool: '후보', cost_sum: '총비용', transit: '교통편', alternatives: '되는 방법', violations: '고칠 점', edit: '바꿀 내용', proposal: '수정안', decision: '결정', route: '구성', constraints: '조건'};
+const RESULT_KO = {known: '아는 장소', research_jobs: '더 찾을 것', api_report: '공공데이터', research_report: '확인한 장소', candidates: '추천', pool: '후보', cost_sum: '총비용', transit: '교통편', alternatives: '되는 방법', violations: '고칠 점', edit: '바꿀 내용', proposal: '수정안', decision: '결정', route: '구성', constraints: '조건'};
 function renderEasy(view) {
   const over = ['done', 'error'].includes(render.state), info = {};
   Object.keys(stations).forEach((name) => {

@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from travel_harness import names, config, open_data, place_info, public_api, roads, tools, transit, webpage
+from travel_harness import my_data, names, config, store, open_data, place_info, public_api, roads, tools, transit, webpage
 from travel_harness import graph as graph_module
 from travel_harness.agents import homepage
 from travel_harness.graph import build_graph, run_config
@@ -178,6 +178,7 @@ def test_workflow_says_where_each_node_gets_its_information(monkeypatch):
         monkeypatch.setattr(module, name, wrapped)
     use_portal(monkeypatch, homepage_of=("28",), intro={28: {"usetimeleports": "10:00~18:00", "usefeeleports": "홈페이지 참조"}})
     for module, name, label in ((roads, "learn", OSRM), (names, "settle_names", TOUR), (public_api, "tour_places", TOUR), (public_api, "drop_closed", PERMITS),
+                                (my_data, "recheck", TOUR), (my_data, "recheck", OPEN_FILES), (public_api, "closed_restaurants", PERMITS),
                                 (homepage, "read_pages", "공식 홈페이지"), (open_data, "stars", OPEN_FILES), (open_data, "meal_price", OPEN_FILES), (transit, "compare", OPEN_FILES), (transit, "compare", BUS)):
         spy(module, name, label)
     logged = graph_module._logged
@@ -193,8 +194,11 @@ def test_workflow_says_where_each_node_gets_its_information(monkeypatch):
     for step in ({"request": "x"}, {"message": "느긋하게", "decision": None}):
         graph.invoke(step, run_config("sources"))
     for kind in ("restaurants", "hotels"):  # 추천만 물었을 때
-        ask_for = {**TRIP, "origin": None, "suggest": {"kind": kind, "wants": []}}
+        ask_for = {**TRIP, "destination": "속초", "origin": None, "suggest": {"kind": kind, "wants": []}}
         graph_module.build_graph(FakeLLM(ask_for)).invoke({"request": "x"}, run_config(kind))
+    with monkeypatch.context() as old:  # 저장된 곳이 모두 오래됐을 때
+        old.setattr(store, "FRESH_DAYS", dict.fromkeys(store.FRESH_DAYS, -1))
+        graph_module.build_graph(FakeLLM(TRIP)).invoke({"request": "x"}, run_config("stale"))
     # 요금이 없는 도시에서는 홈페이지까지 읽는다
     monkeypatch.setattr(public_api, "read_fee", lambda text: None)
     graph_module.build_graph(FakeLLM({**TRIP, "destination": "여수"})).invoke({"request": "x"}, run_config("sources2"))

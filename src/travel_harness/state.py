@@ -16,6 +16,7 @@ class TravelState(TypedDict, total=False):
     suggested: list[str]  # 이미 추천한 곳의 이름. 또 물으면 다른 곳을 보여 준다
     question: str  # 대화 에이전트가 쓴, 사용자에게 보낼 말
     clarify_count: int
+    known: dict  # 내 장소 데이터에서 찾은 것 {have, named, stale, recheck}
     api_report: dict  # 무료 API 결과 {kept, dropped, note}
     research_jobs: list[dict]  # 웹 조사가 필요한 영역. 비어 있으면 조사하지 않는다
     research: Annotated[dict, merge_dict]  # 병렬 쓰기: {domain: {places, sources}}

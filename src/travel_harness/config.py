@@ -4,7 +4,9 @@ from pathlib import Path
 MODEL = "gpt-6-luna"  # 이 모델만 사용한다 (CLAUDE.md)
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RESEARCH_DIR = DATA_DIR / "researched"  # 웹 조사 결과. 도시마다 JSON 하나
-RESEARCH_TTL_DAYS = 30
+RESEARCH_TTL_DAYS = 30  # 도시에서 '이만큼 찾아봤다'는 기록을 믿는 날수. 장소는 이 날이 지나도 버리지 않는다
+FRESH_DAYS = {"hotels": 7, "restaurants": 30, "attractions": 90, "activities": 90}  # 마지막으로 확인한 지 이보다 오래되면 다시 확인한다
+MAX_RECHECK = 10  # 여행 한 번에 영역마다 다시 확인하는 곳의 수. 관광공사 하루 한도를 아낀다
 ROAD_SERVER = "https://routing.openstreetmap.de/routed-car"  # 도로 길찾기(OSRM). 이용 조건은 roads.py
 WEB_SEARCH_ON = False  # 끄면 공공 API, 공공 파일, 공식 홈페이지만 쓴다. 켜면 모자란 것을 OpenAI 웹 검색으로 찾고 평점도 쓴다
 WEB_SEARCH = {"type": "web_search",

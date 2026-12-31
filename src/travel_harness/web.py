@@ -17,7 +17,7 @@ from .cli import make_llm
 from .config import load_env
 from .demo import DemoLLM
 from .graph import build_graph, run_config
-from . import place_info, roads, tools
+from . import my_data, place_info, roads, tools
 from .nodes import GO, OPENING, TRIP_FIELDS, facts, summarize
 from .spec import WORKFLOW
 
@@ -186,7 +186,9 @@ def make_server(llm, port=8000, note=""):
         if c["destination"] in tools.FICTIONAL:
             return {"error": "가상 도시의 장소라 찾을 수 있는 정보가 없습니다"}
         try:
-            return details.invoke({"city": c["destination"], "place": place})["info"]
+            again = body.get("again") is True
+            info = details.invoke({"city": c["destination"], "place": place, "again": again})["info"]
+            return {**info, "recheck": my_data.recheck(c["destination"], [place["place_id"]])} if again else info
         except Exception as exc:  # 모델 호출 실패 등
             print(f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             return {"error": "정보를 찾지 못했습니다. 잠시 뒤에 다시 눌러 주세요"}

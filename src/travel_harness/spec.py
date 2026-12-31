@@ -1,6 +1,6 @@
 """workflow 페이지가 그리는 그래프 설명. 실제 그래프와 다르면 테스트가 실패한다."""
 from . import agents
-from .config import MAX_CLARIFY, MAX_PLAN, MAX_REPLAN, MAX_HOMEPAGES, MAX_RESEARCH, MODEL, RESEARCH_TTL_DAYS
+from .config import MAX_CLARIFY, MAX_PLAN, MAX_REPLAN, MAX_HOMEPAGES, MAX_RESEARCH, MODEL, FRESH_DAYS, MAX_RECHECK
 
 
 CODE = "코드 (에이전트 없음)"
@@ -46,6 +46,7 @@ WORKFLOW = {
         "question": "대화 에이전트가 쓴, 사용자에게 보낼 말",
         "clarify_count": "사용자가 답한 횟수",
         "research_jobs": "더 찾아야 하는 영역과 개수. 무료 API가 채우고 남은 것만 있다",
+        "known": "내 장소 데이터에서 찾은 것: 영역마다 아는 곳의 수, 이미 아는 꼭 갈 곳, 오래돼 다시 확인한 결과",
         "api_report": "무료 API로 찾은 장소와 버린 이유",
         "research": "영역별 조사 결과와 조회한 URL (병렬 병합)",
         "research_report": "채택한 장소와 버린 이유",
@@ -83,15 +84,20 @@ WORKFLOW = {
         "ask_user": _node("llm", "대화로 묻기", "빠진 조건을 한 주제씩 순서대로 묻는다(목적지, 출발지, 날짜, 인원과 동행, 이동 수단, 여행의 목적, 식사, 숙소, 예산). 목적, 식사, 숙소는 상관없다고 하면 추천에 맡긴 것으로 본다",
                           ["request", "constraints", "missing"], ["question"], "FollowUp",
                           agent="대화 에이전트", files_in=PLACES, expect=2),
-        "suggest": _node("llm", "추천 답하기", "추천해 달라고 하면 관광공사에서 장소를 찾아 카드로 답한다. 모델은 맞는 곳을 고르고 이유를 쓴다. 위치, 시간, 요금은 API 값을 코드가 그대로 옮기고 모르면 '확인 필요'로 적는다. 관광공사에서 못 찾으면 저장된 장소를 쓴다",
+        "suggest": _node("llm", "추천 답하기", "추천해 달라고 하면 내 장소 데이터에서 먼저 찾아 카드로 답한다. 모자라거나 원하는 것에 맞는 곳이 없으면 관광공사에서 모르는 곳을 더 찾아 저장한다. 모델은 맞는 곳을 고르고 이유를 쓴다. 위치, 시간, 요금은 자료의 값을 코드가 그대로 옮기고 모르면 '확인 필요'로 적는다.",
                          ["constraints", "missing", "suggest", "suggested", "itinerary", "edit", "talk"], ["question", "response", "suggestions", "suggested", "talk"], "Suggestions",
-                         tools=["look_up"], limit="한 번에 5곳", agent="추천 답변 에이전트", files_in=(*PLACES, "hours.json", OPEN_FILES), expect=8,
+                         tools=["look_up"], limit="한 번에 5곳", agent="추천 답변 에이전트", files_in=(*PLACES, "hours.json", OPEN_FILES), files_out="researched/<도시>.json에 새로 찾은 장소", expect=8,
                          apis=[TOUR, PERMITS], outside="관광공사에서 장소, 위치, 시간, 요금, 소개, 사진을 받는다. 식당이면 행정안전부에서 폐업했는지 받는다. 소개 글과 취향을 OpenAI에 보내 고르게 한다"),
         "summarize": _node("code", "조건 확인", "모은 조건을 모두 정리해 보여 주고 이대로 짤지 묻는다. 빠뜨리거나 지어내지 않게 코드가 쓴다",
                            ["constraints"], ["question"]),
         "clarify": _node("human", "답변 받기", "질문을 말풍선으로 보내고, 그래프를 멈춘 채 사용자의 답을 기다린다",
                          ["request", "missing", "question", "clarify_count", "suggestions"], ["request", "clarify_count"],
                          limit=f"최대 {MAX_CLARIFY}회", agent="사용자"),
+        "data_lookup": _node("code", "내 데이터 조회", "예전에 찾아본 장소를 내 데이터에서 먼저 꺼낸다. 아는 곳은 다시 검색하지 않는다. 확인한 지 오래된 곳만 관광공사 번호, 저장된 출처 페이지, 식당 인허가로 그곳만 다시 확인해 고친다. 폐업한 곳은 표시하고 쓰지 않는다. 확인하지 못하면 저장된 값을 쓰고 확인한 날짜를 알린다",
+                             ["constraints"], ["known"], tools=["known", "recheck"],
+                             limit=f"기한: 숙소 {FRESH_DAYS['hotels']}일, 식당 {FRESH_DAYS['restaurants']}일, 관광지·체험 {FRESH_DAYS['attractions']}일. 영역마다 최대 {MAX_RECHECK}곳",
+                             files_in=(*PLACES, OPEN_FILES), files_out="researched/<도시>.json에 다시 확인한 값과 날짜",
+                             apis=[TOUR, PERMITS], pages="저장된 출처 페이지", outside="오래된 곳의 번호를 관광공사에 보내 지금의 시간과 요금을 받고, 행정안전부에서 폐업했는지 받는다. 거기 없는 값은 저장된 출처 페이지에 아직 적혀 있는지 본다"),
         "check_data": _node("code", "데이터 확인", "말한 이름이 장소인지 동네인지, 어디인지 관광공사 자료로 바로잡는다. 저장된 장소가 일정에 충분한지 세고 조사 작업을 만든다. 하고 싶은 것, 먹고 싶은 것, 숙소에 바라는 것에 맞는 곳이 없으면 그것부터 찾게 한다. 예전에 조사한 도시라도 끼니나 숙소가 모자라면 다시 조사하게 한다",
                             ["constraints", "research_round"], ["constraints", "research_jobs"], tools=["settle_names", "research_plan"], files_in=(*PLACES, "hours.json"),
                             apis=[TOUR], outside="관광공사에 말한 이름을 보내 같은 이름의 장소와 위치를 받는다"),
@@ -109,7 +115,7 @@ WORKFLOW = {
                                 ["constraints", "research", "research_jobs", "research_round", "edit"],
                                 ["research_report", "research_round", "shortage"],
                                 tools=["verify_research", "drop_closed", "shortage"],
-                                limit=f"{RESEARCH_TTL_DAYS}일간 재사용, 조사 최대 {MAX_RESEARCH}회", files_in=(*PLACES, "hours.json", OPEN_FILES),
+                                limit=f"찾은 곳은 계속 보관, 조사 최대 {MAX_RESEARCH}회", files_in=(*PLACES, "hours.json", OPEN_FILES),
                                 apis=[PERMITS], outside="조사로 새로 채운 식당이 폐업했는지 행정안전부에서 받는다. 식당 가격 어림값은 공공 파일에서 읽는다",
                                 files_out="researched/<도시>.json에 확인된 장소, 요금, 시간, 출처"),
         "domain_agent": _node("llm", "영역별 추천", "저장된 장소를 조회해 목적과 취향에 맞는 top X개를 고르고 이유를 쓴다. 음식을 맡겼으면 소개와 메뉴를 보고 고르고, 숙소는 바라는 것이 많이 확인된 순이다",
@@ -170,7 +176,8 @@ WORKFLOW = {
         _edge("suggest", "clarify", "대화 중", "question", "suggestions"),
         _edge("edit_request", "suggest", "추천을 물음", "suggest"),
         _edge("suggest", "end", "일정이 있을 때", "response", "suggestions"),
-        _edge("constraints", "check_data", "사용자가 확인함", "constraints"),
+        _edge("constraints", "data_lookup", "사용자가 확인함", "constraints"),
+        _edge("data_lookup", "check_data", "아는 곳을 꺼낸 뒤", "known"),
         _edge("check_data", "free_api", "데이터 부족", "research_jobs"),
         _edge("check_data", "research_agent", "웹 검색을 켰을 때", "research_jobs"),
         _edge("free_api", "research_agent", "읽을 홈페이지 있음", "research_jobs"),
@@ -214,11 +221,13 @@ WORKFLOW = {
 # 코드가 부르는 도구: [쉬운 이름, 하는 일, 있는 파일, 갈래]. 화면은 이것으로 서브에이전트와 도구를 나누어 보여 준다.
 # 모델이 고르는 것이 아니라 단계마다 정해진 순서로 부른다
 WORKFLOW["tools"] = {
+    "known": ["내 데이터 찾기", "이미 아는 장소와 오래된 장소를 찾습니다", "my_data.py", "찾기"],
+    "recheck": ["다시 확인", "오래된 곳의 시간, 요금, 폐업 여부를 고칩니다", "my_data.py", "검사와 고치기"],
     "search_places": ["저장된 장소 찾기", "도시와 분야에 맞는 장소를 꺼냅니다", "store.py", "찾기"],
     "settle_names": ["이름 확인", "말한 이름이 장소인지 동네인지, 어디인지 확인합니다", "names.py", "찾기"],
     "research_plan": ["더 찾을 것 정하기", "저장된 장소로 모자란 것을 셉니다", "research.py", "찾기"],
     "tour_places": ["관광공사 조회", "장소, 시간, 요금, 소개를 받습니다", "public_api.py", "찾기"],
-    "look_up": ["추천할 곳 조회", "물어본 종류의 장소를 받습니다", "suggest.py", "찾기"],
+    "look_up": ["추천할 곳 조회", "내 데이터에서 찾고, 모자라면 공공데이터에서 받습니다", "suggest.py", "찾기"],
     "read_pages": ["홈페이지 읽기", "아는 주소의 글을 가져옵니다", "agents/homepage.py", "찾기"],
     "learn": ["도로 거리 받기", "장소 사이의 거리와 시간을 받습니다", "roads.py", "찾기"],
     "brief": ["후보 정리", "플래너가 읽을 후보와 거리표를 만듭니다", "planner.py", "계산"],
@@ -260,7 +269,11 @@ WORKFLOW["easy"] = [
         _step("summarize", "조건 정리표", "모은 조건을 한눈에 보여 주고 이대로 짤지 묻습니다.", ["여행 조건"], [], ["확인할 조건 목록"], when="조건이 다 모였을 때"),
         _step("clarify", "나", "질문에 답하거나, 정리한 조건이 맞는지 확인합니다.", ["질문이나 조건 목록"], [], ["내 답"],
               back=f"답하면 처음으로 돌아가 조건을 다시 읽습니다 (최대 {MAX_CLARIFY}번)")]},
-    {"title": "장소 찾기", "about": "저장된 장소가 충분하면 첫 줄만 하고 넘어갑니다. 웹 검색은 하지 않습니다.", "steps": [
+    {"title": "장소 찾기", "about": "아는 곳은 내 데이터에서 꺼내 쓰고, 모르는 것만 밖에서 찾습니다. 장소가 충분하면 앞의 두 줄만 하고 넘어갑니다. 웹 검색은 하지 않습니다.", "steps": [
+        _step("data_lookup", "내 데이터", "예전에 찾아본 장소를 먼저 꺼냅니다. 아는 곳은 다시 검색하지 않고, 오래된 곳만 다시 확인합니다.",
+              ["여행 조건", "저장된 장소", "착한가격업소·호텔 등급 파일"], [f"{KTO}: 오래된 곳의 시간과 요금", f"{MOIS}: 폐업한 식당 확인", "공식 홈페이지 열기: 저장된 값이 아직 적혀 있는지"], ["저장된 장소에 추가", "아는 장소 목록"],
+              sources=[("오래된 곳", KTO, "운영시간, 요금", "국문 관광정보: detailCommon2, detailIntro2, detailInfo2"),
+                       ("오래된 식당", MOIS, "폐업 여부", "일반음식점 조회: general_restaurants_v2")]),
         _step("check_data", "장소 수 확인", "말한 이름이 장소인지 동네인지 자료로 확인하고, 저장된 식당, 숙소, 볼거리가 충분한지 셉니다.", ["여행 조건", "저장된 장소"], ["한국관광공사 API: 말한 이름과 위치 확인"], ["바로잡은 이름과 위치", "더 찾을 목록"],
               sources=[("말한 이름", KTO, "장소인지 동네인지, 위치", "국문 관광정보: searchKeyword2")]),
         _step("free_api", "공공데이터 조회", "모자란 장소를 공공데이터에서 찾고, 폐업한 식당을 뺍니다.",
@@ -307,7 +320,7 @@ WORKFLOW["easy"] = [
         _step("apply_edit", "일정 바꾸기", "승인하면 바꾸고, 되돌릴 수 있게 이전 일정을 남깁니다.", ["내 결정", "수정안"], [], ["새 일정", "이전 일정"])]},
     {"title": "추천만 받기", "about": "언제든 '액티비티 추천해 줘'처럼 말하면 시작합니다. 관광지, 식당, 숙소도 됩니다.", "steps": [
         _step("suggest", "추천 답변 에이전트", "공공데이터에서 찾아 취향에 맞는 곳을 카드로 보여 줍니다.",
-              ["여행 조건", "지금 일정", "저장된 장소", "착한가격업소·호텔 등급 파일"], [f"{AI}: 고르고 이유 쓰기", f"{KTO}: 장소, 위치, 시간, 요금, 사진", f"{MOIS}: 폐업한 식당 확인"], ["추천 카드"], when="추천해 달라고 말했을 때",
+              ["여행 조건", "지금 일정", "저장된 장소", "착한가격업소·호텔 등급 파일"], [f"{AI}: 고르고 이유 쓰기", f"{KTO}: 장소, 위치, 시간, 요금, 사진", f"{MOIS}: 폐업한 식당 확인"], ["추천 카드", "저장된 장소에 추가"], when="추천해 달라고 말했을 때",
               back="고른 곳은 일정에 넣습니다. 조건을 묻던 중이면 이어서 묻습니다", sources=[
                   ("모든 분야", KTO, "이름, 위치, 소개, 사진", "국문 관광정보: locationBasedList2, searchKeyword2, detailCommon2"),
                   ("액티비티", KTO, "운영시간, 체험료", "국문 관광정보: detailIntro2, detailInfo2"),

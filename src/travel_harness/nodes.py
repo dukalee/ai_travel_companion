@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from langgraph.types import interrupt
 
-from . import agents, config, names, options, planner, polish, public_api, roads, tools, transit
+from . import agents, config, my_data, names, options, planner, polish, public_api, roads, tools, transit
 from . import suggest as suggesting
 from . import edit as editing
 from . import schemas as _schemas
@@ -121,6 +121,16 @@ def summarize(state):
     """모은 조건을 정리해 보여 주고 이대로 짤지 묻는다. 빠뜨리거나 지어내지 않게 코드가 쓴다."""
     text = "\n".join(f"{name}: {value}" for name, value in facts(state["constraints"], final=True))
     return {"question": f"말씀하신 조건을 정리했습니다.\n{text}\n이대로 일정을 짤까요? 바꾸거나 더할 것이 있으면 말씀해 주세요."}
+
+
+def data_lookup(state):
+    """내 장소 데이터에서 아는 곳을 먼저 찾는다. 오래된 곳만 다시 확인하고, 모르는 것은 뒤 단계가 밖에서 찾는다."""
+    c = state["constraints"]
+    found = use("data_lookup", my_data.known, c, note=f'{c["destination"]}에서 이미 아는 장소와 다시 확인할 곳 찾기')
+    if not found["stale"]:
+        return {"known": {**found, "recheck": None}}
+    checked = use("data_lookup", my_data.recheck, c["destination"], found["stale"], note="오래된 곳만 관광공사 번호, 출처 페이지, 식당 인허가로 다시 확인")
+    return {"known": {**my_data.known(c), "recheck": checked}}
 
 
 def check_data(state):
@@ -363,6 +373,9 @@ def render(items, total, reasons, way=None):
         time = f'{i["start"]} 도착' if i["domain"] == "hotels" else f'{i["start"]}-{i["end"]}'
         reason = " ".join(reasons.get(i["place_id"], "").split()).replace("|", "/")
         guess = " (요금 확인 필요)" if i.get("price_unknown") else " (추정)" if i["price_estimated"] else ""
+        if i.get("checked_on"):
+            seen = date.fromisoformat(i["checked_on"])
+            guess += f" ({seen.month}월 {seen.day}일에 확인한 정보)"
         lines.append(f'| {time} | {i["name"]} | {i["travel_min"]}분 | '
                      f'{i["cost"] + i["travel_cost"]:,}원{guess} | {reason} | {i["place_id"]} |')
     return "\n".join([f"예상 총비용: {total:,}원", *lines])
@@ -459,7 +472,7 @@ def make_llm_nodes(llm):
         """추천해 달라는 말에 API로 찾은 곳을 카드로 답한다. 모델은 고르고 이유만 쓰고, 위치·시간·요금은 코드가 옮긴다."""
         c, asked, later = state["constraints"], state["suggest"], bool(state.get("edit"))
         shown, missing = state.get("suggested", []), [] if later else state["missing"]
-        found = use("suggest", suggesting.look_up, c, asked, shown, domain=asked["kind"], note="한국관광공사에서 추천할 곳 찾기. 없으면 저장된 장소")
+        found = use("suggest", suggesting.look_up, c, asked, shown, domain=asked["kind"], note="내 장소 데이터에서 추천할 곳 찾기. 모자라면 한국관광공사")
         places, kind, taste = found["places"], agents.BY_DOMAIN[asked["kind"]], suggesting.has_taste(c, asked)
         cards, question = [], ""
         if places:

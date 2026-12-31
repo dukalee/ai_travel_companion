@@ -372,6 +372,12 @@ def _found(city: str, place: dict) -> dict | None:
     return next(iter(_tour("detailCommon2", contentId=rows[0]["contentid"])), None) if rows else None
 
 
+def again(city: str, place: dict) -> dict | None:
+    """이미 아는 한 곳의 지금 값. 검색 결과와 같은 모양이고, 관광공사에서 찾지 못하면 None이다."""
+    row = _found(city, place)
+    return _detail(row, place["domain"], city) if row else None
+
+
 def about(city: str, place: dict) -> dict | None:
     """장소 정보 팝업에 쓸 자료. 관광공사에 없는 곳이면 None."""
     row = _found(city, place)
